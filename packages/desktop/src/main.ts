@@ -80,25 +80,59 @@ async function startManagedDaemon(): Promise<void> {
     windowsHide: true,
   });
 
+  let exitedError: Error | null = null;
+  const stderrChunks: string[] = [];
+
   daemonProcess.stdout?.on("data", (chunk: Buffer) => {
     process.stdout.write(`[daemon] ${chunk.toString()}`);
   });
   daemonProcess.stderr?.on("data", (chunk: Buffer) => {
-    process.stderr.write(`[daemon] ${chunk.toString()}`);
+    const text = chunk.toString();
+    stderrChunks.push(text);
+    process.stderr.write(`[daemon] ${text}`);
+  });
+  daemonProcess.on("exit", (code, signal) => {
+    if (!isQuitting && code !== 0) {
+      exitedError = new Error(
+        `Daemon exited prematurely (code=${code ?? "null"}, signal=${signal ?? "null"}): ${stderrChunks.join("").trim()}`,
+      );
+      console.error(`[daemon] ${exitedError.message}`);
+    }
   });
 
-  await waitForDaemonHealth(daemonPort);
+  const start = Date.now();
+  while (Date.now() - start < 15_000) {
+    if (exitedError) throw exitedError;
+    try {
+      const res = await fetch(`http://127.0.0.1:${daemonPort}/api/health`);
+      if (res.ok) return;
+    } catch {
+      // Wait and retry
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  await waitForDaemonHealth(daemonPort, 100);
 }
 
 function createWindow(): void {
   const isDark = nativeTheme.shouldUseDarkColors;
   const win = new BrowserWindow({
-    width: 1360,
-    height: 860,
+    width: 1380,
+    height: 880,
     minWidth: 940,
     minHeight: 620,
     show: false,
-    backgroundColor: isDark ? "#191919" : "#ffffff",
+    titleBarStyle: "hidden",
+    ...(process.platform === "darwin"
+      ? { trafficLightPosition: { x: 14, y: 14 } }
+      : {
+          titleBarOverlay: {
+            color: "#00000000",
+            symbolColor: isDark ? "#eae7e3" : "#2f2c29",
+            height: 40,
+          },
+        }),
+    backgroundColor: isDark ? "#151413" : "#ebe7e4",
     title: "piC",
     webPreferences: {
       preload: path.join(currentDir, "preload.cjs"),
@@ -106,6 +140,22 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+
+  const onThemeUpdate = (): void => {
+    const darkNow = nativeTheme.shouldUseDarkColors;
+    win.setBackgroundColor(darkNow ? "#151413" : "#ebe7e4");
+    if (process.platform === "win32" && typeof win.setTitleBarOverlay === "function") {
+      win.setTitleBarOverlay({
+        color: "#00000000",
+        symbolColor: darkNow ? "#eae7e3" : "#2f2c29",
+        height: 40,
+      });
+    }
+  };
+  nativeTheme.on("updated", onThemeUpdate);
+  win.on("closed", () => {
+    nativeTheme.off("updated", onThemeUpdate);
   });
 
   mainWindow = win;
