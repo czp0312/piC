@@ -30,6 +30,7 @@ import { BrandPiLogo } from "../common/BrandMark.js";
 export function Sidebar() {
   const msg = useAppStore((s) => s.messages);
   const collapsed = useAppStore((s) => s.sidebarCollapsed);
+  const sidebarWidth = useAppStore((s) => s.sidebarWidth);
   const setCollapsed = useAppStore((s) => s.setSidebarCollapsed);
   const workspaces = useAppStore((s) => s.workspaces);
   const remoteDevices = useAppStore((s) => s.remoteDevices);
@@ -172,9 +173,9 @@ export function Sidebar() {
             : "var(--status-offline)";
 
     return (
-      <div key={ws.id} className="mb-1">
+      <div key={ws.id} className="mb-1.5">
         <div
-          className="group flex h-8 items-center gap-1 rounded-[11px] px-2 transition-all hover:bg-[var(--hover-bg)]"
+          className="group flex min-h-[36px] items-center gap-1.5 rounded-[11px] px-2 py-1 transition-all hover:bg-[var(--hover-bg)]"
           style={{
             background: isSelected ? "var(--bg-surface-1)" : undefined,
             border: isSelected ? "1px solid var(--border-1)" : "1px solid transparent",
@@ -190,14 +191,14 @@ export function Sidebar() {
             className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
           >
             <span className="flex h-4 w-4 shrink-0 items-center justify-center" style={{ color: "var(--text-tertiary)" }}>
-              {isExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
             </span>
             <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
               {isTesting || remoteStatus === "connecting" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: "var(--accent)" }} />
+                <Loader2 className="h-4 w-4 animate-spin" style={{ color: "var(--accent)" }} />
               ) : (
                 <HostIcon
-                  className="h-3.5 w-3.5"
+                  className="h-4 w-4"
                   style={{ color: ws.hostKind === "local" ? "var(--text-secondary)" : statusColor }}
                 />
               )}
@@ -235,27 +236,27 @@ export function Sidebar() {
             )}
           </button>
 
-          {/* Hover Actions */}
+          {/* Hover Actions (comfortably sized 28x28 targets) */}
           <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
             {ws.remoteDeviceId && (
               <button
                 type="button"
                 title={msg.sidebar.connectDevice}
                 onClick={() => void handleTestRemote(ws.remoteDeviceId!)}
-                className="rounded-full p-1 hover:bg-[var(--bg-surface-2)]"
+                className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-surface-2)]"
                 style={{ color: "var(--pi-blue)" }}
               >
-                <RefreshCw className={`h-3 w-3 ${isTesting ? "animate-spin" : ""}`} />
+                <RefreshCw className={`h-3.5 w-3.5 ${isTesting ? "animate-spin" : ""}`} />
               </button>
             )}
             <button
               type="button"
               title={msg.sidebar.newProjectSession}
               onClick={() => void createNewSession(ws.id)}
-              className="rounded-full p-1 hover:bg-[var(--bg-surface-2)]"
+              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-surface-2)]"
               style={{ color: "var(--text-secondary)" }}
             >
-              <Plus className="h-3 w-3" />
+              <Plus className="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -264,28 +265,28 @@ export function Sidebar() {
                 selectWorkspace(ws.id);
                 setSidePaneOpen(true, "terminal");
               }}
-              className="rounded-full p-1 hover:bg-[var(--bg-surface-2)]"
+              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-surface-2)]"
               style={{ color: "var(--text-secondary)" }}
             >
-              <Terminal className="h-3 w-3" />
+              <Terminal className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               title={ws.pinned ? msg.sidebar.unpinProject : msg.sidebar.pinProject}
               onClick={() => void handleTogglePin(ws)}
-              className="rounded-full p-1 hover:bg-[var(--bg-surface-2)]"
+              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-surface-2)]"
               style={{ color: ws.pinned ? "var(--pi-gold-ink)" : "var(--text-secondary)" }}
             >
-              {ws.pinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
+              {ws.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
             </button>
             <button
               type="button"
               title={msg.sidebar.removeProject}
               onClick={() => void handleRemoveWorkspace(ws)}
-              className="rounded-full p-1 hover:bg-[var(--bg-surface-2)]"
+              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-surface-2)]"
               style={{ color: "var(--text-tertiary)" }}
             >
-              <Trash2 className="h-3 w-3" />
+              <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -299,7 +300,7 @@ export function Sidebar() {
             ) : (
               wsSessions.slice(0, 12).map((sess) => {
                 const active = activeSessionId === sess.id;
-                const label = sess.name || sess.firstPrompt || sess.id.slice(0, 8);
+                const label = sess.name || sess.firstPrompt || msg.sidebar.newSession;
                 return (
                   <button
                     key={sess.id}
@@ -313,7 +314,7 @@ export function Sidebar() {
                         remoteDeviceId: ws.remoteDeviceId,
                       })
                     }
-                    className="flex h-7 items-center gap-2 rounded-[9px] px-2 text-left text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
+                    className="flex h-7.5 items-center gap-2 rounded-[9px] px-2 text-left text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
                     style={{
                       background: active ? "var(--accent-tint)" : undefined,
                       color: active ? "var(--text-primary)" : "var(--text-secondary)",
@@ -344,8 +345,9 @@ export function Sidebar() {
 
   return (
     <aside
-      className="macos-glass flex h-full w-[268px] shrink-0 flex-col overflow-hidden rounded-[18px]"
+      className="macos-glass flex h-full shrink-0 flex-col overflow-hidden rounded-[18px]"
       style={{
+        width: sidebarWidth,
         background: "var(--bg-sidebar)",
         border: "1px solid var(--border-1)",
         boxShadow: "var(--shadow-card)",
@@ -431,10 +433,10 @@ export function Sidebar() {
             type="button"
             title={msg.sidebar.addProject}
             onClick={() => setAddProjectModalOpen(true)}
-            className="rounded-full p-1 transition-colors hover:bg-[var(--hover-bg)]"
+            className="flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--hover-bg)]"
             style={{ color: "var(--text-secondary)" }}
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" />
           </button>
         </div>
 

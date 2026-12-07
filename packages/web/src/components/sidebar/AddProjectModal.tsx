@@ -787,6 +787,28 @@ export function AddProjectModal() {
                 >
                   <ArrowUp className="h-3.5 w-3.5" />
                 </button>
+                {selectedDeviceId !== "local" && (
+                  <>
+                    <button
+                      type="button"
+                      title={msg.addProject.homeShortcut}
+                      onClick={() => void loadDirectory(selectedDeviceId, "~")}
+                      className="macos-pill-btn shrink-0 px-2.5 py-1.5 font-mono text-[11.5px] font-medium hover:bg-[var(--hover-bg)]"
+                      style={{ border: "1px solid var(--border-2)", color: "var(--pi-blue-strong)" }}
+                    >
+                      ~
+                    </button>
+                    <button
+                      type="button"
+                      title={msg.addProject.rootShortcut}
+                      onClick={() => void loadDirectory(selectedDeviceId, "/")}
+                      className="macos-pill-btn shrink-0 px-2.5 py-1.5 font-mono text-[11.5px] font-medium hover:bg-[var(--hover-bg)]"
+                      style={{ border: "1px solid var(--border-2)", color: "var(--text-secondary)" }}
+                    >
+                      /
+                    </button>
+                  </>
+                )}
                 <input
                   value={browsePathInput}
                   onChange={(e) => setBrowsePathInput(e.target.value)}

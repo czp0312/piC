@@ -15,6 +15,8 @@ export function CommandsSection() {
 
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
   const [commands, setCommands] = useState<CommandTemplate[]>([]);
+  const [showCreate, setShowCreate] = useState(false);
+  const [formError, setFormError] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [argumentHint, setArgumentHint] = useState("[focus]");
@@ -33,7 +35,15 @@ export function CommandsSection() {
   }, [activeWs?.id]);
 
   async function handleSave() {
-    if (!name.trim()) return;
+    if (!name.trim()) {
+      setFormError("Please enter a command name.");
+      return;
+    }
+    if (scope === "project" && !activeWs?.path) {
+      setFormError(msg.sidepane.noWorkspace);
+      return;
+    }
+    setFormError("");
     await rpc("resources.saveCommand", {
       name: name.trim(),
       description: description.trim(),
@@ -44,137 +54,209 @@ export function CommandsSection() {
     });
     setName("");
     setDescription("");
+    setShowCreate(false);
     pushToast(msg.common.saved, "info");
     await loadCommands();
   }
 
   return (
     <div className="space-y-4">
-      <SettingsCard title={msg.settings.sections.commands}>
-        <div className="mb-4 space-y-2.5 rounded-xl p-3.5" style={{ background: "var(--bg-surface-2)" }}>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Command name (e.g. review)"
-              className="rounded-lg px-2.5 py-1.5 font-mono text-[12px] outline-none"
-              style={{
-                background: "var(--bg-input)",
-                border: "1px solid var(--border-2)",
-                color: "var(--text-primary)",
-              }}
-            />
-            <input
-              value={argumentHint}
-              onChange={(e) => setArgumentHint(e.target.value)}
-              placeholder="Argument hint ([args])"
-              className="rounded-lg px-2.5 py-1.5 font-mono text-[12px] outline-none"
-              style={{
-                background: "var(--bg-input)",
-                border: "1px solid var(--border-2)",
-                color: "var(--text-primary)",
-              }}
-            />
-            <select
-              value={scope}
-              onChange={(e) => setScope(e.target.value as "user" | "project")}
-              className="rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
-              style={{
-                background: "var(--bg-input)",
-                border: "1px solid var(--border-2)",
-                color: "var(--text-primary)",
-              }}
-            >
-              <option value="user">{msg.common.userScope}</option>
-              <option value="project">{msg.common.projectScope}</option>
-            </select>
-          </div>
-          <input
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Command description shown in / autocomplete"
-            className="w-full rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
+      <SettingsCard
+        title={msg.settings.sections.commands}
+        actions={
+          <button
+            type="button"
+            onClick={() => {
+              setFormError("");
+              setShowCreate((v) => !v);
             }}
-          />
-          <textarea
-            rows={4}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            className="w-full rounded-lg p-2.5 font-mono text-[12px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
-            }}
-          />
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => void handleSave()}
-              className="flex items-center gap-1 rounded-lg px-3.5 py-1.5 text-[12px] font-medium"
-              style={{ background: "var(--accent)", color: "var(--accent-text)" }}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Save Slash Command</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          {commands.map((cmd) => (
-            <div
-              key={cmd.id}
-              className="flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-[12px]"
-              style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 font-mono font-semibold">
-                  <Slash className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
-                  <span>/{cmd.name}</span>
-                  {cmd.argumentHint && (
-                    <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                      {cmd.argumentHint}
-                    </span>
-                  )}
-                  <span className="rounded px-1.5 py-0.5 text-[10px]" style={{ background: "var(--bg-overlay)" }}>
-                    {cmd.scope}
-                  </span>
-                </div>
-                <p className="mt-0.5 truncate" style={{ color: "var(--text-secondary)" }}>
-                  {cmd.description}
-                </p>
+            className="macos-pill-btn flex items-center gap-1 px-3 py-1 text-[12px] font-medium"
+            style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>New Command</span>
+          </button>
+        }
+      >
+        {showCreate && (
+          <div
+            className="mb-4 space-y-3 rounded-2xl p-4 text-[12px]"
+            style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-2)" }}
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                  Command Name
+                </label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="review"
+                  className="w-full rounded-xl px-3 py-2 font-mono outline-none"
+                  style={{
+                    background: "var(--bg-input)",
+                    border: "1px solid var(--border-2)",
+                    color: "var(--text-primary)",
+                  }}
+                />
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setComposerPrefill(`/${cmd.name} `);
-                    closeSettings();
+              <div>
+                <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                  Argument Hint
+                </label>
+                <input
+                  value={argumentHint}
+                  onChange={(e) => setArgumentHint(e.target.value)}
+                  placeholder="[focus]"
+                  className="w-full rounded-xl px-3 py-2 font-mono outline-none"
+                  style={{
+                    background: "var(--bg-input)",
+                    border: "1px solid var(--border-2)",
+                    color: "var(--text-primary)",
                   }}
-                  className="flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium"
-                  style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-2)" }}
-                >
-                  <Play className="h-3 w-3" />
-                  <span>Use</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await rpc("resources.deleteCommand", { filePath: cmd.filePath });
-                    await loadCommands();
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                  Scope
+                </label>
+                <select
+                  value={scope}
+                  onChange={(e) => setScope(e.target.value as "user" | "project")}
+                  className="h-9 w-full rounded-xl px-3 outline-none"
+                  style={{
+                    background: "var(--bg-input)",
+                    border: "1px solid var(--border-2)",
+                    color: "var(--text-primary)",
                   }}
-                  className="rounded p-1.5"
-                  style={{ color: "var(--status-error)" }}
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                  <option value="user">{msg.common.userScope}</option>
+                  <option value="project">{msg.common.projectScope}</option>
+                </select>
               </div>
             </div>
-          ))}
+
+            <div>
+              <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                Description
+              </label>
+              <input
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Shown in / autocomplete"
+                className="w-full rounded-xl px-3 py-2 outline-none"
+                style={{
+                  background: "var(--bg-input)",
+                  border: "1px solid var(--border-2)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                Prompt Template Body
+              </label>
+              <textarea
+                rows={4}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                className="w-full rounded-xl p-3 font-mono text-[12px] outline-none"
+                style={{
+                  background: "var(--bg-input)",
+                  border: "1px solid var(--border-2)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            </div>
+
+            {formError && (
+              <div className="text-[12px]" style={{ color: "var(--status-error)" }}>
+                {formError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCreate(false)}
+                className="macos-pill-btn px-4 py-1.5"
+                style={{ background: "var(--bg-overlay)", color: "var(--text-secondary)" }}
+              >
+                {msg.common.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSave()}
+                className="macos-pill-btn px-4 py-1.5 font-medium"
+                style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+              >
+                {msg.common.save}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          {commands.length === 0 ? (
+            <div className="py-4 text-center text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+              No slash command templates saved yet.
+            </div>
+          ) : (
+            commands.map((cmd) => (
+              <div
+                key={cmd.id}
+                className="flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-[12px]"
+                style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 font-mono font-semibold">
+                    <Slash className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+                    <span>/{cmd.name}</span>
+                    {cmd.argumentHint && (
+                      <span className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                        {cmd.argumentHint}
+                      </span>
+                    )}
+                    <span
+                      className="rounded-full px-2 py-0.5 text-[10px]"
+                      style={{ background: "var(--bg-overlay)", color: "var(--pi-blue-strong)" }}
+                    >
+                      {cmd.scope}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate" style={{ color: "var(--text-secondary)" }}>
+                    {cmd.description}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setComposerPrefill(`/${cmd.name} `);
+                      closeSettings();
+                    }}
+                    className="macos-pill-btn flex items-center gap-1 px-3 py-1 font-medium"
+                    style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-2)" }}
+                  >
+                    <Play className="h-3 w-3" />
+                    <span>Use</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await rpc("resources.deleteCommand", { filePath: cmd.filePath });
+                      await loadCommands();
+                    }}
+                    className="rounded-full p-1.5 hover:bg-[var(--hover-bg)]"
+                    style={{ color: "var(--status-error)" }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </SettingsCard>
     </div>

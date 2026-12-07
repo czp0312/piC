@@ -21,6 +21,8 @@ export function RemoteDevicesSection() {
   }>({ available: false, containers: [] });
 
   // Form
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [formError, setFormError] = useState("");
   const [name, setName] = useState("");
   const [host, setHost] = useState("");
   const [user, setUser] = useState("");
@@ -53,7 +55,10 @@ export function RemoteDevicesSection() {
     const id = `${tab}-${Date.now().toString(36)}`;
     let profile: RemoteDeviceProfile;
     if (tab === "wsl") {
-      if (!distro.trim()) return;
+      if (!distro.trim()) {
+        setFormError("Please enter a WSL distribution name.");
+        return;
+      }
       profile = {
         id,
         name: name.trim() || distro.trim(),
@@ -63,7 +68,10 @@ export function RemoteDevicesSection() {
         remoteCwd: "~",
       };
     } else if (tab === "ssh") {
-      if (!host.trim()) return;
+      if (!host.trim()) {
+        setFormError("Please enter an SSH host or IP address.");
+        return;
+      }
       profile = {
         id,
         name: name.trim() || host.trim(),
@@ -76,7 +84,10 @@ export function RemoteDevicesSection() {
         remoteCwd: "~",
       };
     } else {
-      if (!container.trim()) return;
+      if (!container.trim()) {
+        setFormError("Please enter a Docker container name or ID.");
+        return;
+      }
       profile = {
         id,
         name: name.trim() || container.trim(),
@@ -88,11 +99,13 @@ export function RemoteDevicesSection() {
         remotePiPath: remotePiPath.trim() || "pi",
       };
     }
+    setFormError("");
     await rpc("remote.upsertDevice", { device: profile });
     await refreshAll();
     setName("");
     setHost("");
     setContainer("");
+    setShowAddForm(false);
     pushToast(msg.common.saved, "info");
   }
 
@@ -118,20 +131,34 @@ export function RemoteDevicesSection() {
       <SettingsCard
         title={msg.settings.sections.remote}
         actions={
-          <button
-            type="button"
-            onClick={() => setAddProjectModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-lg px-3 py-1 text-[12px] font-medium"
-            style={{ background: "var(--accent)", color: "var(--accent-text)" }}
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-            <span>{msg.settings.remote.addToSidebar}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setFormError("");
+                setShowAddForm((v) => !v);
+              }}
+              className="macos-pill-btn flex items-center gap-1 px-3 py-1 text-[12px]"
+              style={{ border: "1px solid var(--border-2)" }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{msg.settings.remote.newDevice}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddProjectModalOpen(true)}
+              className="macos-pill-btn flex items-center gap-1.5 px-3 py-1 text-[12px] font-medium"
+              style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+            >
+              <FolderPlus className="h-3.5 w-3.5" />
+              <span>{msg.settings.remote.addToSidebar}</span>
+            </button>
+          </div>
         }
       >
         <div
-          className="mb-4 inline-flex rounded-lg p-0.5 text-[12px]"
-          style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
+          className="mb-4 inline-flex rounded-full p-0.5 text-[12px]"
+          style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-1)" }}
         >
           {(
             [
@@ -146,10 +173,11 @@ export function RemoteDevicesSection() {
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className="flex items-center gap-1.5 rounded-md px-3 py-1 font-medium"
+                className="flex items-center gap-1.5 rounded-full px-3.5 py-1 font-medium transition-all"
                 style={{
-                  background: tab === t.id ? "var(--bg-overlay)" : "transparent",
+                  background: tab === t.id ? "var(--bg-surface-1)" : "transparent",
                   color: tab === t.id ? "var(--text-primary)" : "var(--text-secondary)",
+                  boxShadow: tab === t.id ? "0 1px 2px rgba(0,0,0,0.06)" : undefined,
                 }}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -159,119 +187,181 @@ export function RemoteDevicesSection() {
           })}
         </div>
 
-        {/* Add Form */}
-        <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Display Name"
-            className="rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
-            }}
-          />
-
-          {tab === "wsl" && (
-            <input
-              value={distro}
-              onChange={(e) => setDistro(e.target.value)}
-              placeholder="Distro (e.g. Ubuntu-24.04)"
-              className="rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
-              style={{
-                background: "var(--bg-input)",
-                border: "1px solid var(--border-2)",
-                color: "var(--text-primary)",
-              }}
-            />
-          )}
-
-          {tab === "ssh" && (
-            <>
-              <input
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-                placeholder="Host / IP"
-                className="rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
-                style={{
-                  background: "var(--bg-input)",
-                  border: "1px solid var(--border-2)",
-                  color: "var(--text-primary)",
-                }}
-              />
-              <input
-                value={user}
-                onChange={(e) => setUser(e.target.value)}
-                placeholder="Username"
-                className="rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
-                style={{
-                  background: "var(--bg-input)",
-                  border: "1px solid var(--border-2)",
-                  color: "var(--text-primary)",
-                }}
-              />
-              <input
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-                placeholder="Port (22)"
-                className="rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
-                style={{
-                  background: "var(--bg-input)",
-                  border: "1px solid var(--border-2)",
-                  color: "var(--text-primary)",
-                }}
-              />
-              <input
-                value={identityFile}
-                onChange={(e) => setIdentityFile(e.target.value)}
-                placeholder="Key Path (optional)"
-                className="rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
-                style={{
-                  background: "var(--bg-input)",
-                  border: "1px solid var(--border-2)",
-                  color: "var(--text-primary)",
-                }}
-              />
-            </>
-          )}
-
-          {tab === "docker" && (
-            <input
-              value={container}
-              onChange={(e) => setContainer(e.target.value)}
-              placeholder="Container Name / ID"
-              className="rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
-              style={{
-                background: "var(--bg-input)",
-                border: "1px solid var(--border-2)",
-                color: "var(--text-primary)",
-              }}
-            />
-          )}
-
-          <input
-            value={remotePiPath}
-            onChange={(e) => setRemotePiPath(e.target.value)}
-            placeholder="Remote pi binary (pi)"
-            className="rounded-lg px-2.5 py-1.5 font-mono text-[12px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
-            }}
-          />
-
-          <button
-            type="button"
-            onClick={() => void saveDevice()}
-            className="flex items-center justify-center gap-1 rounded-lg px-3 py-1.5 text-[12px] font-medium"
-            style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+        {/* Collapsible Add Form */}
+        {showAddForm && (
+          <div
+            className="mb-4 space-y-3 rounded-2xl p-4 text-[12px]"
+            style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-2)" }}
           >
-            <Plus className="h-3.5 w-3.5" />
-            <span>{msg.settings.remote.saveDevice}</span>
-          </button>
-        </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                  Display Name
+                </label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Optional alias"
+                  className="w-full rounded-xl px-3 py-2 outline-none"
+                  style={{
+                    background: "var(--bg-input)",
+                    border: "1px solid var(--border-2)",
+                    color: "var(--text-primary)",
+                  }}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                  Remote pi Binary
+                </label>
+                <input
+                  value={remotePiPath}
+                  onChange={(e) => setRemotePiPath(e.target.value)}
+                  placeholder="pi"
+                  className="w-full rounded-xl px-3 py-2 font-mono outline-none"
+                  style={{
+                    background: "var(--bg-input)",
+                    border: "1px solid var(--border-2)",
+                    color: "var(--text-primary)",
+                  }}
+                />
+              </div>
+
+              {tab === "wsl" && (
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                    WSL Distro
+                  </label>
+                  <input
+                    value={distro}
+                    onChange={(e) => setDistro(e.target.value)}
+                    placeholder="Distro (e.g. Ubuntu-22.04)"
+                    className="w-full rounded-xl px-3 py-2 outline-none"
+                    style={{
+                      background: "var(--bg-input)",
+                      border: "1px solid var(--border-2)",
+                      color: "var(--text-primary)",
+                    }}
+                  />
+                </div>
+              )}
+
+              {tab === "ssh" && (
+                <>
+                  <div>
+                    <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                      Host / IP
+                    </label>
+                    <input
+                      value={host}
+                      onChange={(e) => setHost(e.target.value)}
+                      placeholder="10.0.0.8 or host alias"
+                      className="w-full rounded-xl px-3 py-2 outline-none"
+                      style={{
+                        background: "var(--bg-input)",
+                        border: "1px solid var(--border-2)",
+                        color: "var(--text-primary)",
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                      Username
+                    </label>
+                    <input
+                      value={user}
+                      onChange={(e) => setUser(e.target.value)}
+                      placeholder="alice"
+                      className="w-full rounded-xl px-3 py-2 outline-none"
+                      style={{
+                        background: "var(--bg-input)",
+                        border: "1px solid var(--border-2)",
+                        color: "var(--text-primary)",
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                      Port
+                    </label>
+                    <input
+                      value={port}
+                      onChange={(e) => setPort(e.target.value)}
+                      placeholder="22"
+                      className="w-full rounded-xl px-3 py-2 outline-none"
+                      style={{
+                        background: "var(--bg-input)",
+                        border: "1px solid var(--border-2)",
+                        color: "var(--text-primary)",
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                      Key Path (optional)
+                    </label>
+                    <input
+                      value={identityFile}
+                      onChange={(e) => setIdentityFile(e.target.value)}
+                      placeholder="~/.ssh/id_ed25519"
+                      className="w-full rounded-xl px-3 py-2 font-mono outline-none"
+                      style={{
+                        background: "var(--bg-input)",
+                        border: "1px solid var(--border-2)",
+                        color: "var(--text-primary)",
+                      }}
+                    />
+                  </div>
+                </>
+              )}
+
+              {tab === "docker" && (
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                    Container Name / ID
+                  </label>
+                  <input
+                    value={container}
+                    onChange={(e) => setContainer(e.target.value)}
+                    placeholder="dev-container"
+                    className="w-full rounded-xl px-3 py-2 outline-none"
+                    style={{
+                      background: "var(--bg-input)",
+                      border: "1px solid var(--border-2)",
+                      color: "var(--text-primary)",
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+
+            {formError && (
+              <div className="text-[12px]" style={{ color: "var(--status-error)" }}>
+                {formError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddForm(false)}
+                className="macos-pill-btn px-4 py-1.5"
+                style={{ background: "var(--bg-overlay)", color: "var(--text-secondary)" }}
+              >
+                {msg.common.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveDevice()}
+                className="macos-pill-btn px-4 py-1.5 font-medium"
+                style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+              >
+                {msg.settings.remote.saveDevice}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Saved Devices for Active Kind */}
         <div className="space-y-2">

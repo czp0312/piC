@@ -39,6 +39,37 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   const [streamBehavior, setStreamBehavior] = useState<"steer" | "followUp">("steer");
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const thinkingPickerRef = useRef<HTMLDivElement>(null);
+  const modelPickerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!modelPickerOpen && !thinkingMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (modelPickerOpen && modelPickerRef.current && !modelPickerRef.current.contains(target)) {
+        setModelPickerOpen(false);
+      }
+      if (
+        thinkingMenuOpen &&
+        thinkingPickerRef.current &&
+        !thinkingPickerRef.current.contains(target)
+      ) {
+        setThinkingMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setModelPickerOpen(false);
+        setThinkingMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [modelPickerOpen, thinkingMenuOpen]);
 
   useEffect(() => {
     if (prefill) {
@@ -359,7 +390,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             )}
 
             {/* Thinking Level Picker */}
-            <div className="relative">
+            <div ref={thinkingPickerRef} className="relative">
               <button
                 type="button"
                 onClick={() => {
@@ -408,7 +439,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             </div>
 
             {/* Model Picker */}
-            <div className="relative">
+            <div ref={modelPickerRef} className="relative">
               <button
                 type="button"
                 onClick={() => {

@@ -18,6 +18,7 @@ export function SkillsSection() {
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
   const [skills, setSkills] = useState<SkillEntry[]>([]);
   const [showCreate, setShowCreate] = useState(false);
+  const [formError, setFormError] = useState("");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [body, setBody] = useState("# Instructions\n\nDescribe when and how to run this skill.");
@@ -35,7 +36,15 @@ export function SkillsSection() {
   }, [activeWs?.id]);
 
   async function handleSaveSkill() {
-    if (!name.trim()) return;
+    if (!name.trim()) {
+      setFormError("Please enter a skill name (e.g. code-audit).");
+      return;
+    }
+    if (scope === "project" && !activeWs?.path) {
+      setFormError(msg.sidepane.noWorkspace);
+      return;
+    }
+    setFormError("");
     await rpc("resources.saveSkill", {
       name: name.trim(),
       description: description.trim() || "Custom Pi skill",
@@ -66,8 +75,11 @@ export function SkillsSection() {
         actions={
           <button
             type="button"
-            onClick={() => setShowCreate((v) => !v)}
-            className="flex items-center gap-1 rounded-lg px-3 py-1 text-[12px] font-medium"
+            onClick={() => {
+              setFormError("");
+              setShowCreate((v) => !v);
+            }}
+            className="macos-pill-btn flex items-center gap-1 px-3 py-1 text-[12px] font-medium"
             style={{ background: "var(--accent)", color: "var(--accent-text)" }}
           >
             <Plus className="h-3.5 w-3.5" />
@@ -77,70 +89,95 @@ export function SkillsSection() {
       >
         {showCreate && (
           <div
-            className="mb-4 space-y-2.5 rounded-xl p-3.5"
+            className="mb-4 space-y-3 rounded-2xl p-4 text-[12px]"
             style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-2)" }}
           >
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                  Skill Name
+                </label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="skill-name (lowercase-hyphens)"
+                  className="w-full rounded-xl px-3 py-2 font-mono outline-none"
+                  style={{
+                    background: "var(--bg-input)",
+                    border: "1px solid var(--border-2)",
+                    color: "var(--text-primary)",
+                  }}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                  Scope
+                </label>
+                <select
+                  value={scope}
+                  onChange={(e) => setScope(e.target.value as "user" | "project")}
+                  className="h-9 w-full rounded-xl px-3 outline-none"
+                  style={{
+                    background: "var(--bg-input)",
+                    border: "1px solid var(--border-2)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <option value="user">{msg.common.userScope}</option>
+                  <option value="project">{msg.common.projectScope}</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                Trigger Description
+              </label>
               <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="skill-name (lowercase-hyphens)"
-                className="rounded-lg px-2.5 py-1.5 font-mono text-[12px] outline-none"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="When should Pi trigger this skill?"
+                className="w-full rounded-xl px-3 py-2 outline-none"
                 style={{
                   background: "var(--bg-input)",
                   border: "1px solid var(--border-2)",
                   color: "var(--text-primary)",
                 }}
               />
-              <select
-                value={scope}
-                onChange={(e) => setScope(e.target.value as "user" | "project")}
-                className="rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
+            </div>
+            <div>
+              <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
+                SKILL.md Instructions
+              </label>
+              <textarea
+                rows={5}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                className="w-full rounded-xl p-3 font-mono text-[12px] outline-none"
                 style={{
                   background: "var(--bg-input)",
                   border: "1px solid var(--border-2)",
                   color: "var(--text-primary)",
                 }}
-              >
-                <option value="user">{msg.common.userScope}</option>
-                <option value="project">{msg.common.projectScope}</option>
-              </select>
+              />
             </div>
-            <input
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="When should Pi trigger this skill?"
-              className="w-full rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
-              style={{
-                background: "var(--bg-input)",
-                border: "1px solid var(--border-2)",
-                color: "var(--text-primary)",
-              }}
-            />
-            <textarea
-              rows={5}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              className="w-full rounded-lg p-2.5 font-mono text-[12px] outline-none"
-              style={{
-                background: "var(--bg-input)",
-                border: "1px solid var(--border-2)",
-                color: "var(--text-primary)",
-              }}
-            />
+            {formError && (
+              <div className="text-[12px]" style={{ color: "var(--status-error)" }}>
+                {formError}
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowCreate(false)}
-                className="rounded-lg px-3 py-1 text-[12px]"
-                style={{ background: "var(--bg-overlay)" }}
+                className="macos-pill-btn px-4 py-1.5"
+                style={{ background: "var(--bg-overlay)", color: "var(--text-secondary)" }}
               >
                 {msg.common.cancel}
               </button>
               <button
                 type="button"
                 onClick={() => void handleSaveSkill()}
-                className="rounded-lg px-3 py-1 text-[12px] font-medium"
+                className="macos-pill-btn px-4 py-1.5 font-medium"
                 style={{ background: "var(--accent)", color: "var(--accent-text)" }}
               >
                 {msg.common.save}

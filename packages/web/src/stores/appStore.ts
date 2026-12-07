@@ -43,6 +43,7 @@ export type SettingsSectionId =
   | "commands"
   | "hooks"
   | "usage"
+  | "toolsUsage"
   | "about";
 
 export type SidePaneTab = "git" | "files" | "context" | "terminal";
@@ -100,6 +101,14 @@ const DEFAULT_SETTINGS: AppSettings = {
   closeToTray: false,
   notificationsEnabled: true,
   memoryEnabled: true,
+  modelRoles: {
+    titleModel: "",
+    imageGenModel: "",
+    imageGenTimeoutMin: 5,
+    compactModel: "",
+    fastModel: "",
+    subagentDefaultModel: "",
+  },
   browserControl: {
     enabled: false,
     cdpUrl: "http://127.0.0.1:9222",
@@ -144,11 +153,13 @@ interface AppStoreState {
   workspaces: WorkspaceEntry[];
   remoteDevices: RemoteDeviceWithStatus[];
   sessions: SessionSummary[];
+  availableModels: PiModel[];
   activeWorkspaceId: string | null;
   activeSessionId: string | null;
   openSessions: Record<string, ActiveSessionBucket>;
 
   sidebarCollapsed: boolean;
+  sidebarWidth: number;
   sidePaneOpen: boolean;
   sidePaneTab: SidePaneTab;
   viewMode: "chat" | "settings";
@@ -163,6 +174,7 @@ interface AppStoreState {
   rpc: <T = unknown>(method: string, params?: unknown, timeoutMs?: number) => Promise<T>;
 
   refreshAll: () => Promise<void>;
+  refreshAvailableModels: (forceRefresh?: boolean) => Promise<void>;
   updateAppSettings: (patch: Partial<AppSettings>) => Promise<void>;
   updatePiSettings: (patch: Partial<PiSettingsData>, scope?: "user" | "project") => Promise<void>;
 
@@ -173,6 +185,8 @@ interface AppStoreState {
     workspaceId?: string;
     cwd?: string;
     remoteDeviceId?: string;
+    model?: string;
+    thinkingLevel?: ThinkingLevel;
   }) => Promise<string>;
   createNewSessionInWorkspace: (workspaceId?: string) => Promise<void>;
   sendPrompt: (
@@ -185,9 +199,11 @@ interface AppStoreState {
   setSessionThinkingLevel: (level: ThinkingLevel) => Promise<void>;
   compactActiveSession: () => Promise<void>;
   renameActiveSession: (name: string) => Promise<void>;
+  regenerateActiveSessionTitle: () => Promise<void>;
   respondExtensionDialog: (sessionId: string, response: ExtensionUiResponse) => Promise<void>;
 
   setSidebarCollapsed: (v: boolean) => void;
+  setSidebarWidth: (width: number) => void;
   setSidePaneOpen: (v: boolean, tab?: SidePaneTab) => void;
   openSettings: (section?: SettingsSectionId) => void;
   closeSettings: () => void;
@@ -199,6 +215,30 @@ interface AppStoreState {
 }
 
 let eventsBound = false;
+const autoTitledSessionIds = new Set<string>();
+
+function clampSidebarWidth(w: number): number {
+  if (!Number.isFinite(w)) return 264;
+  return Math.max(200, Math.min(460, Math.round(w)));
+}
+
+function readInitialSidebarWidth(): number {
+  if (typeof window === "undefined") return 264;
+  try {
+    const raw = Number(window.localStorage.getItem("pic.sidebarWidth") || 264);
+    return clampSidebarWidth(raw);
+  } catch {
+    return 264;
+  }
+}
+
+function extractPlainText(content: string | ContentBlock[]): string {
+  if (typeof content === "string") return content;
+  return content
+    .filter((b): b is { type: "text"; text: string } => b.type === "text")
+    .map((b) => b.text)
+    .join("\n");
+}
 
 export const useAppStore = create<AppStoreState>((set, get) => ({
   client: null,
@@ -214,11 +254,13 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   workspaces: [],
   remoteDevices: [],
   sessions: [],
+  availableModels: [],
   activeWorkspaceId: null,
   activeSessionId: null,
   openSessions: {},
 
   sidebarCollapsed: false,
+  sidebarWidth: readInitialSidebarWidth(),
   sidePaneOpen: false,
   sidePaneTab: "git",
   viewMode: "chat",
@@ -251,6 +293,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       const info = await client.connect();
       set({ serverInfo: info, connectionState: "connected", connectionError: null });
       await get().refreshAll();
+      void get().refreshAvailableModels();
     } catch (err) {
       set({
         connectionState: "disconnected",
@@ -265,6 +308,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       const info = await client.connect();
       set({ client, serverInfo: info, connectionState: "connected", connectionError: null });
       await get().refreshAll();
+      void get().refreshAvailableModels();
     } catch (err) {
       set({ connectionError: err instanceof Error ? err.message : String(err) });
     }
@@ -310,6 +354,21 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     });
   },
 
+  refreshAvailableModels: async (forceRefresh = false) => {
+    try {
+      const res = await get().rpc<{ models: PiModel[] }>(
+        "models.listAvailable",
+        { forceRefresh },
+        25_000,
+      );
+      if (Array.isArray(res.models)) {
+        set({ availableModels: res.models });
+      }
+    } catch {
+      // Non-fatal: models also populate when a Pi session opens
+    }
+  },
+
   updateAppSettings: async (patch) => {
     const next = await get().rpc<AppSettings>("settings.updateApp", patch);
     const loc = resolveLocale(next.locale);
@@ -343,7 +402,15 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       ? get().workspaces.find((w) => w.id === params.workspaceId)
       : undefined;
 
-    const opened = await get().rpc<{
+    if (params.sessionId && get().openSessions[params.sessionId]) {
+      set((s) => ({
+        viewMode: "chat",
+        activeWorkspaceId: params.workspaceId ?? s.activeWorkspaceId,
+        activeSessionId: params.sessionId!,
+      }));
+    }
+
+    let opened: {
       sessionId: string;
       state: PiSessionState;
       transcript: {
@@ -352,13 +419,21 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         name?: string;
       } | null;
       pendingDialogs: ExtensionUiRequest[];
-    }>("session.open", {
-      sessionId: params.sessionId,
-      sessionFile: params.sessionFile,
-      workspaceId: params.workspaceId,
-      cwd: params.cwd || ws?.path,
-      remoteDeviceId: params.remoteDeviceId || ws?.remoteDeviceId,
-    });
+    };
+    try {
+      opened = await get().rpc("session.open", {
+        sessionId: params.sessionId,
+        sessionFile: params.sessionFile,
+        workspaceId: params.workspaceId,
+        cwd: params.cwd || ws?.path,
+        remoteDeviceId: params.remoteDeviceId || ws?.remoteDeviceId,
+        model: params.model,
+        thinkingLevel: params.thinkingLevel,
+      });
+    } catch (err) {
+      get().pushToast(err instanceof Error ? err.message : String(err), "error");
+      return params.sessionId ?? "";
+    }
 
     const [modelsRes, cmdsRes] = await Promise.all([
       get()
@@ -369,22 +444,34 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         .catch(() => ({ commands: [] })),
     ]);
 
+    const prevBucket = get().openSessions[opened.sessionId];
+    const resolvedMessages =
+      opened.transcript?.messages && opened.transcript.messages.length > 0
+        ? opened.transcript.messages
+        : (prevBucket?.messages ?? []);
+
     const bucket: ActiveSessionBucket = {
       sessionId: opened.sessionId,
-      filePath: opened.state.sessionFile || params.sessionFile,
-      cwd: params.cwd || ws?.path || "",
-      workspaceId: params.workspaceId,
-      state: opened.state,
-      messages: opened.transcript?.messages ?? [],
-      streamingMessage: null,
-      tools: {},
-      models: modelsRes.models,
-      commands: cmdsRes.commands,
-      stats: opened.transcript?.stats ?? null,
-      queues: { steering: [], followUp: [] },
+      filePath: opened.state.sessionFile || params.sessionFile || prevBucket?.filePath,
+      cwd: params.cwd || ws?.path || prevBucket?.cwd || "",
+      workspaceId: params.workspaceId ?? prevBucket?.workspaceId,
+      state: {
+        ...opened.state,
+        sessionName:
+          opened.state.sessionName ||
+          opened.transcript?.name ||
+          prevBucket?.state.sessionName,
+      },
+      messages: resolvedMessages,
+      streamingMessage: prevBucket?.streamingMessage ?? null,
+      tools: prevBucket?.tools ?? {},
+      models: modelsRes.models.length > 0 ? modelsRes.models : (prevBucket?.models ?? []),
+      commands: cmdsRes.commands.length > 0 ? cmdsRes.commands : (prevBucket?.commands ?? []),
+      stats: opened.transcript?.stats ?? prevBucket?.stats ?? null,
+      queues: prevBucket?.queues ?? { steering: [], followUp: [] },
       pendingDialogs: opened.pendingDialogs ?? [],
-      statuses: {},
-      streamStartedAt: null,
+      statuses: prevBucket?.statuses ?? {},
+      streamStartedAt: prevBucket?.streamStartedAt ?? null,
     };
 
     set((s) => ({
@@ -392,6 +479,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       activeWorkspaceId: params.workspaceId ?? s.activeWorkspaceId,
       activeSessionId: opened.sessionId,
       openSessions: { ...s.openSessions, [opened.sessionId]: bucket },
+      availableModels:
+        s.availableModels.length === 0 && modelsRes.models.length > 0
+          ? modelsRes.models
+          : s.availableModels,
     }));
 
     // Refresh sidebar session list
@@ -422,6 +513,12 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
     const bucket = get().openSessions[sessionId];
     const isStreaming = Boolean(bucket?.state.isStreaming);
+    const shouldAutoTitle =
+      Boolean(text.trim()) &&
+      !isStreaming &&
+      !bucket?.state.sessionName &&
+      !autoTitledSessionIds.has(sessionId) &&
+      get().appSettings.modelRoles.titleModel !== "off";
 
     if (isStreaming && options?.behavior === "steer") {
       await get().rpc("pi.steer", { sessionId, message: text, images: options.images });
@@ -438,6 +535,35 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       images: options?.images,
       ...(isStreaming ? { streamingBehavior: options?.behavior ?? "followUp" } : {}),
     });
+
+    if (shouldAutoTitle) {
+      autoTitledSessionIds.add(sessionId);
+      const targetSid = sessionId;
+      void get()
+        .rpc<{ title?: string; skipped?: boolean }>(
+          "session.generateTitle",
+          { sessionId: targetSid, userPrompt: text.trim() },
+          25_000,
+        )
+        .then((res) => {
+          if (!res?.title) return;
+          set((s) => {
+            const cur = s.openSessions[targetSid];
+            return {
+              sessions: s.sessions.map((item) =>
+                item.id === targetSid ? { ...item, name: res.title } : item,
+              ),
+              openSessions: cur
+                ? {
+                    ...s.openSessions,
+                    [targetSid]: { ...cur, state: { ...cur.state, sessionName: res.title } },
+                  }
+                : s.openSessions,
+            };
+          });
+        })
+        .catch(() => undefined);
+    }
   },
 
   abortActiveRun: async () => {
@@ -528,6 +654,38 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     });
   },
 
+  regenerateActiveSessionTitle: async () => {
+    const sessionId = get().activeSessionId;
+    if (!sessionId) return;
+    const b = get().openSessions[sessionId];
+    const firstUser = b?.messages.find((m) => m.role === "user");
+    const firstAssistant = b?.messages.find((m) => m.role === "assistant");
+    const userPrompt = firstUser ? extractPlainText(firstUser.content).trim() : "";
+    if (!userPrompt) return;
+    const assistantReply = firstAssistant ? extractPlainText(firstAssistant.content).trim() : undefined;
+    const res = await get().rpc<{ title?: string; skipped?: boolean }>(
+      "session.generateTitle",
+      { sessionId, userPrompt, assistantReply },
+      25_000,
+    );
+    if (res.title) {
+      set((s) => {
+        const cur = s.openSessions[sessionId];
+        return {
+          sessions: s.sessions.map((item) =>
+            item.id === sessionId ? { ...item, name: res.title } : item,
+          ),
+          openSessions: cur
+            ? {
+                ...s.openSessions,
+                [sessionId]: { ...cur, state: { ...cur.state, sessionName: res.title } },
+              }
+            : s.openSessions,
+        };
+      });
+    }
+  },
+
   respondExtensionDialog: async (sessionId, response) => {
     await get().rpc("pi.respondExtensionUi", { sessionId, response });
     set((s) => {
@@ -546,6 +704,17 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   setSidebarCollapsed: (v) => set({ sidebarCollapsed: v }),
+  setSidebarWidth: (width) => {
+    const clamped = clampSidebarWidth(width);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("pic.sidebarWidth", String(clamped));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    set({ sidebarWidth: clamped });
+  },
   setSidePaneOpen: (v, tab) =>
     set((s) => ({ sidePaneOpen: v, sidePaneTab: tab ?? s.sidePaneTab })),
   openSettings: (section) =>

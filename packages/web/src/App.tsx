@@ -23,6 +23,7 @@ export function App() {
   const sidePaneOpen = useAppStore((s) => s.sidePaneOpen);
 
   const setSidebarCollapsed = useAppStore((s) => s.setSidebarCollapsed);
+  const setSidebarWidth = useAppStore((s) => s.setSidebarWidth);
   const setSidePaneOpen = useAppStore((s) => s.setSidePaneOpen);
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const openSettings = useAppStore((s) => s.openSettings);
@@ -80,6 +81,23 @@ export function App() {
 
   const desktopPlatform = typeof window !== "undefined" ? window.picDesktop?.platform : undefined;
   const isDesktop = Boolean(desktopPlatform);
+
+  const startSidebarResize = (startX: number) => {
+    const startWidth = useAppStore.getState().sidebarWidth;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    const onMove = (ev: MouseEvent) => {
+      setSidebarWidth(startWidth + (ev.clientX - startX));
+    };
+    const onUp = () => {
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
 
   return (
     <div
@@ -160,15 +178,35 @@ export function App() {
         </div>
       )}
 
-      <div className={`flex min-h-0 flex-1 gap-2 overflow-hidden px-2 pb-2 ${isDesktop ? "pt-0" : "pt-2"}`}>
+      <div className={`flex min-h-0 flex-1 overflow-hidden px-2 pb-2 ${isDesktop ? "pt-0" : "pt-2"}`}>
         <Sidebar />
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="Drag to resize sidebar"
+          onMouseDown={(e) => {
+            if (sidebarCollapsed) return;
+            e.preventDefault();
+            startSidebarResize(e.clientX);
+          }}
+          className={`group flex shrink-0 items-center justify-center ${
+            sidebarCollapsed ? "w-1.5" : "w-1.5 cursor-col-resize"
+          }`}
+        >
+          {!sidebarCollapsed && (
+            <span
+              className="h-8 w-0.5 rounded-full opacity-0 transition-opacity group-hover:opacity-100"
+              style={{ background: "var(--border-3)" }}
+            />
+          )}
+        </div>
         {viewMode === "settings" ? (
           <SettingsPage />
         ) : (
-          <>
+          <div className="flex min-w-0 flex-1 gap-1.5 overflow-hidden">
             <ChatWorkbench />
             <SidePane />
-          </>
+          </div>
         )}
       </div>
 

@@ -7,6 +7,7 @@ import {
   GitBranch,
   Pencil,
   Server,
+  Sparkles,
   Terminal,
 } from "lucide-react";
 import type { ChatMessage, ContentBlock, ExtensionUiRequest } from "@pic/protocol";
@@ -281,10 +282,12 @@ export function ChatWorkbench() {
   const sidePaneTab = useAppStore((s) => s.sidePaneTab);
   const setSidePaneOpen = useAppStore((s) => s.setSidePaneOpen);
   const renameActiveSession = useAppStore((s) => s.renameActiveSession);
+  const regenerateActiveSessionTitle = useAppStore((s) => s.regenerateActiveSessionTitle);
   const sendPrompt = useAppStore((s) => s.sendPrompt);
 
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
+  const [generatingTitle, setGeneratingTitle] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const activeWorkspace = workspaces.find((w) => w.id === (bucket?.workspaceId ?? activeWorkspaceId));
@@ -362,21 +365,38 @@ export function ChatWorkbench() {
               }}
             />
           ) : (
-            <button
-              type="button"
-              disabled={!activeSessionId}
-              onClick={() => {
-                setNameDraft(sessionTitle);
-                setRenaming(true);
-              }}
-              className="group flex min-w-0 items-center gap-1.5 text-[13px] font-semibold"
-              style={{ color: "var(--text-primary)" }}
-            >
-              <span className="truncate">{activeSessionId ? sessionTitle : msg.app.name}</span>
-              {activeSessionId && (
-                <Pencil className="h-3 w-3 shrink-0 opacity-0 group-hover:opacity-60" />
+            <div className="flex min-w-0 items-center gap-1">
+              <button
+                type="button"
+                disabled={!activeSessionId}
+                onClick={() => {
+                  setNameDraft(sessionTitle);
+                  setRenaming(true);
+                }}
+                className="group flex min-w-0 items-center gap-1.5 text-[13px] font-semibold"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="truncate">{activeSessionId ? sessionTitle : msg.app.name}</span>
+                {activeSessionId && (
+                  <Pencil className="h-3 w-3 shrink-0 opacity-0 group-hover:opacity-60" />
+                )}
+              </button>
+              {activeSessionId && visibleMessages.length > 0 && (
+                <button
+                  type="button"
+                  disabled={generatingTitle}
+                  title={msg.chat.autoTitle}
+                  onClick={() => {
+                    setGeneratingTitle(true);
+                    void regenerateActiveSessionTitle().finally(() => setGeneratingTitle(false));
+                  }}
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full opacity-70 transition-all hover:bg-[var(--hover-bg)] hover:opacity-100 disabled:opacity-40"
+                  style={{ color: "var(--pi-gold-ink)" }}
+                >
+                  <Sparkles className={`h-3.5 w-3.5 ${generatingTitle ? "animate-pulse" : ""}`} />
+                </button>
               )}
-            </button>
+            </div>
           )}
 
           {activeWorkspace && (

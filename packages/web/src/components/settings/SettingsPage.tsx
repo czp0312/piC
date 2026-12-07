@@ -20,6 +20,7 @@ import {
   Sparkles,
   Wand2,
   Webhook,
+  Wrench,
 } from "lucide-react";
 import { useAppStore, type SettingsCategoryId, type SettingsSectionId } from "../../stores/appStore.js";
 import { GeneralSection } from "./basics/GeneralSection.js";
@@ -38,7 +39,8 @@ import { McpSection } from "./agent/McpSection.js";
 import { SkillsSection } from "./agent/SkillsSection.js";
 import { CommandsSection } from "./agent/CommandsSection.js";
 import { HooksSection } from "./agent/HooksSection.js";
-import { StatsSection } from "./stats/StatsSection.js";
+import { TokenStatsSection } from "./stats/TokenStatsSection.js";
+import { ToolStatsSection } from "./stats/ToolStatsSection.js";
 import { AboutSection } from "./about/AboutSection.js";
 
 interface SectionDef {
@@ -68,6 +70,7 @@ const SECTIONS: SectionDef[] = [
   { id: "hooks", category: "agent", icon: Webhook },
   // Category 3: Data & Stats
   { id: "usage", category: "stats", icon: BarChart3 },
+  { id: "toolsUsage", category: "stats", icon: Wrench },
   // Category 4: About
   { id: "about", category: "about", icon: Info },
 ];
@@ -128,7 +131,9 @@ export function SettingsPage() {
       case "hooks":
         return <HooksSection />;
       case "usage":
-        return <StatsSection />;
+        return <TokenStatsSection />;
+      case "toolsUsage":
+        return <ToolStatsSection />;
       case "about":
         return <AboutSection />;
     }
