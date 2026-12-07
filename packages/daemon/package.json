@@ -1,0 +1,28 @@
+{
+  "name": "@pic/daemon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@pic/client": "workspace:*",
+    "@pic/protocol": "workspace:*",
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0",
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.5",
+    "@types/ws": "^8.18.1"
+  }
+}
