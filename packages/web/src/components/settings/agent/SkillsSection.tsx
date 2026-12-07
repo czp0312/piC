@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Play, Plus, Trash2, Wand2 } from "lucide-react";
 import type { SkillEntry } from "@pic/protocol";
+import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, SettingsRow, ToggleSwitch } from "../../common/BrandMark.js";
+import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 export function SkillsSection() {
   const msg = useAppStore((s) => s.messages);
@@ -37,7 +39,7 @@ export function SkillsSection() {
 
   async function handleSaveSkill() {
     if (!name.trim()) {
-      setFormError("Please enter a skill name (e.g. code-audit).");
+      setFormError(msg.settings.skills.errName);
       return;
     }
     if (scope === "project" && !activeWs?.path) {
@@ -47,7 +49,7 @@ export function SkillsSection() {
     setFormError("");
     await rpc("resources.saveSkill", {
       name: name.trim(),
-      description: description.trim() || "Custom Pi skill",
+      description: description.trim() || msg.settings.skills.defaultDesc,
       body,
       scope,
       projectDir: activeWs?.path,
@@ -62,7 +64,7 @@ export function SkillsSection() {
   return (
     <div className="space-y-4">
       <SettingsCard title={msg.settings.sections.skills}>
-        <SettingsRow label="Register Skills as /skill:<name> Slash Commands">
+        <SettingsRow label={msg.settings.skills.enableCommands}>
           <ToggleSwitch
             checked={piSettings.enableSkillCommands ?? true}
             onChange={(v) => void updatePiSettings({ enableSkillCommands: v })}
@@ -71,7 +73,7 @@ export function SkillsSection() {
       </SettingsCard>
 
       <SettingsCard
-        title={`Discovered Skills (${skills.length})`}
+        title={formatMsg(msg.settings.skills.discoveredTitle, { count: skills.length })}
         actions={
           <button
             type="button"
@@ -83,7 +85,7 @@ export function SkillsSection() {
             style={{ background: "var(--accent)", color: "var(--accent-text)" }}
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>New Skill</span>
+            <span>{msg.settings.skills.newSkill}</span>
           </button>
         }
       >
@@ -95,12 +97,12 @@ export function SkillsSection() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Skill Name
+                  {msg.settings.skills.name}
                 </label>
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="skill-name (lowercase-hyphens)"
+                  placeholder={msg.settings.skills.namePlaceholder}
                   className="w-full rounded-xl px-3 py-2 font-mono outline-none"
                   style={{
                     background: "var(--bg-input)",
@@ -111,31 +113,27 @@ export function SkillsSection() {
               </div>
               <div>
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Scope
+                  {msg.settings.skills.scope}
                 </label>
-                <select
+                <SelectDropdown<"user" | "project">
                   value={scope}
-                  onChange={(e) => setScope(e.target.value as "user" | "project")}
-                  className="h-9 w-full rounded-xl px-3 outline-none"
-                  style={{
-                    background: "var(--bg-input)",
-                    border: "1px solid var(--border-2)",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  <option value="user">{msg.common.userScope}</option>
-                  <option value="project">{msg.common.projectScope}</option>
-                </select>
+                  onChange={setScope}
+                  className="w-full"
+                  options={[
+                    { value: "user", label: msg.common.userScope },
+                    { value: "project", label: msg.common.projectScope },
+                  ]}
+                />
               </div>
             </div>
             <div>
               <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                Trigger Description
+                {msg.settings.skills.triggerDesc}
               </label>
               <input
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="When should Pi trigger this skill?"
+                placeholder={msg.settings.skills.triggerPlaceholder}
                 className="w-full rounded-xl px-3 py-2 outline-none"
                 style={{
                   background: "var(--bg-input)",
@@ -146,7 +144,7 @@ export function SkillsSection() {
             </div>
             <div>
               <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                SKILL.md Instructions
+                {msg.settings.skills.instructions}
               </label>
               <textarea
                 rows={5}
@@ -190,15 +188,15 @@ export function SkillsSection() {
           {skills.map((skill) => (
             <div
               key={skill.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-[12px]"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-[12px]"
               style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 font-semibold">
                   <Wand2 className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
                   <span className="font-mono">{skill.name}</span>
-                  <span className="rounded px-1.5 py-0.5 text-[10px]" style={{ background: "var(--bg-overlay)" }}>
-                    {skill.scope}
+                  <span className="rounded-full px-2 py-0.5 text-[10px]" style={{ background: "var(--bg-overlay)" }}>
+                    {skill.scope === "project" ? msg.common.projectShort : msg.common.userShort}
                   </span>
                 </div>
                 <p className="mt-0.5 line-clamp-2" style={{ color: "var(--text-secondary)" }}>
@@ -216,11 +214,11 @@ export function SkillsSection() {
                     setComposerPrefill(`/skill:${skill.name} `);
                     closeSettings();
                   }}
-                  className="flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium"
+                  className="macos-pill-btn flex items-center gap-1 px-3 py-1 font-medium"
                   style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-2)" }}
                 >
                   <Play className="h-3 w-3" />
-                  <span>Try</span>
+                  <span>{msg.common.tryIt}</span>
                 </button>
                 {(skill.scope === "user" || skill.scope === "project") && (
                   <button
@@ -229,7 +227,7 @@ export function SkillsSection() {
                       await rpc("resources.deleteSkill", { dirPath: skill.dirPath });
                       await loadSkills();
                     }}
-                    className="rounded p-1.5"
+                    className="rounded-full p-1.5 hover:bg-[var(--hover-bg)]"
                     style={{ color: "var(--status-error)" }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

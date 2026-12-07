@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, SettingsRow, ToggleSwitch } from "../../common/BrandMark.js";
+import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 const ALL_TOOLS = [
   "read",
@@ -40,7 +41,7 @@ export function BehaviorToolsSection() {
 
   return (
     <div className="space-y-4">
-      <SettingsCard title="Built-in Pi Tools (defaultTools)">
+      <SettingsCard title={msg.settings.behavior.builtinTools}>
         <div className="flex flex-wrap gap-2">
           {ALL_TOOLS.map((tool) => {
             const enabled = activeTools.has(tool);
@@ -49,7 +50,7 @@ export function BehaviorToolsSection() {
                 key={tool}
                 type="button"
                 onClick={() => toggleTool(tool)}
-                className="rounded-lg px-3 py-1.5 font-mono text-[12px] font-medium transition-colors"
+                className="rounded-xl px-3 py-1.5 font-mono text-[12px] font-medium transition-colors"
                 style={{
                   background: enabled ? "var(--accent-tint)" : "var(--bg-surface-2)",
                   border: `1px solid ${enabled ? "var(--accent)" : "var(--border-1)"}`,
@@ -64,54 +65,40 @@ export function BehaviorToolsSection() {
       </SettingsCard>
 
       <SettingsCard title={msg.settings.sections.behavior}>
-        <SettingsRow label="Hide Thinking Blocks in Transcript">
+        <SettingsRow label={msg.settings.behavior.hideThinking}>
           <ToggleSwitch
             checked={Boolean(piSettings.hideThinkingBlock)}
             onChange={(v) => void updatePiSettings({ hideThinkingBlock: v })}
           />
         </SettingsRow>
 
-        <SettingsRow label="Steering Queue Delivery">
-          <select
+        <SettingsRow label={msg.settings.behavior.steeringMode}>
+          <SelectDropdown<"one-at-a-time" | "all">
             value={piSettings.steeringMode ?? "one-at-a-time"}
-            onChange={(e) =>
-              void updatePiSettings({
-                steeringMode: e.target.value as "all" | "one-at-a-time",
-              })
-            }
-            className="rounded-lg px-3 py-1.5 text-[13px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
-            }}
-          >
-            <option value="one-at-a-time">one-at-a-time</option>
-            <option value="all">all</option>
-          </select>
+            onChange={(v) => void updatePiSettings({ steeringMode: v })}
+            align="right"
+            className="w-40"
+            options={[
+              { value: "one-at-a-time", label: msg.settings.behavior.modeOneAtATime },
+              { value: "all", label: msg.settings.behavior.modeAll },
+            ]}
+          />
         </SettingsRow>
 
-        <SettingsRow label="Follow-Up Queue Delivery">
-          <select
+        <SettingsRow label={msg.settings.behavior.followUpMode}>
+          <SelectDropdown<"one-at-a-time" | "all">
             value={piSettings.followUpMode ?? "one-at-a-time"}
-            onChange={(e) =>
-              void updatePiSettings({
-                followUpMode: e.target.value as "all" | "one-at-a-time",
-              })
-            }
-            className="rounded-lg px-3 py-1.5 text-[13px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
-            }}
-          >
-            <option value="one-at-a-time">one-at-a-time</option>
-            <option value="all">all</option>
-          </select>
+            onChange={(v) => void updatePiSettings({ followUpMode: v })}
+            align="right"
+            className="w-40"
+            options={[
+              { value: "one-at-a-time", label: msg.settings.behavior.modeOneAtATime },
+              { value: "all", label: msg.settings.behavior.modeAll },
+            ]}
+          />
         </SettingsRow>
 
-        <SettingsRow label="Auto Compaction">
+        <SettingsRow label={msg.settings.behavior.autoCompaction}>
           <ToggleSwitch
             checked={piSettings.compaction?.enabled ?? true}
             onChange={(v) =>
@@ -122,39 +109,32 @@ export function BehaviorToolsSection() {
           />
         </SettingsRow>
 
-        <SettingsRow label="Default Project Trust">
-          <select
+        <SettingsRow label={msg.settings.behavior.defaultTrust}>
+          <SelectDropdown<"ask" | "always" | "never">
             value={piSettings.defaultProjectTrust ?? "ask"}
-            onChange={(e) =>
-              void updatePiSettings({
-                defaultProjectTrust: e.target.value as "ask" | "always" | "never",
-              })
-            }
-            className="rounded-lg px-3 py-1.5 text-[13px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
-            }}
-          >
-            <option value="ask">ask</option>
-            <option value="always">always</option>
-            <option value="never">never</option>
-          </select>
+            onChange={(v) => void updatePiSettings({ defaultProjectTrust: v })}
+            align="right"
+            className="w-40"
+            options={[
+              { value: "ask", label: msg.settings.behavior.trustAsk },
+              { value: "always", label: msg.settings.behavior.trustAlways },
+              { value: "never", label: msg.settings.behavior.trustNever },
+            ]}
+          />
         </SettingsRow>
       </SettingsCard>
 
-      <SettingsCard title="Saved Project Trust Decisions (trust.json)">
+      <SettingsCard title={msg.settings.behavior.savedTrustTitle}>
         {Object.keys(trustMap).length === 0 ? (
           <div className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-            No per-directory trust overrides saved.
+            {msg.settings.behavior.noSavedTrust}
           </div>
         ) : (
           <div className="space-y-1.5 text-[12px]">
             {Object.entries(trustMap).map(([dir, trusted]) => (
               <div
                 key={dir}
-                className="flex items-center justify-between rounded-lg px-3 py-2"
+                className="flex items-center justify-between rounded-xl px-3 py-2"
                 style={{ background: "var(--bg-surface-2)" }}
               >
                 <span className="truncate font-mono">{dir}</span>

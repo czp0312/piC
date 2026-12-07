@@ -17,6 +17,7 @@ import {
   Settings,
   Slash,
   Sliders,
+  Smartphone,
   Sparkles,
   Wand2,
   Webhook,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { useAppStore, type SettingsCategoryId, type SettingsSectionId } from "../../stores/appStore.js";
 import { GeneralSection } from "./basics/GeneralSection.js";
+import { MobileSection } from "./basics/MobileSection.js";
 import { AppearanceSection } from "./basics/AppearanceSection.js";
 import { ModelsSection } from "./basics/ModelsSection.js";
 import { BrowserControlSection } from "./basics/BrowserControlSection.js";
@@ -57,6 +59,7 @@ const SECTIONS: SectionDef[] = [
   { id: "browser", category: "basics", icon: Globe },
   { id: "computer", category: "basics", icon: Monitor },
   { id: "remote", category: "basics", icon: Server },
+  { id: "mobile", category: "basics", icon: Smartphone },
   { id: "shortcuts", category: "basics", icon: Keyboard },
   // Category 2: Agent Capabilities
   { id: "personalization", category: "agent", icon: Sparkles },
@@ -100,6 +103,8 @@ export function SettingsPage() {
     switch (activeSection) {
       case "general":
         return <GeneralSection />;
+      case "mobile":
+        return <MobileSection />;
       case "appearance":
         return <AppearanceSection />;
       case "models":

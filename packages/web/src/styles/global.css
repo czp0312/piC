@@ -281,3 +281,84 @@ body,
   pointer-events: none;
   background: linear-gradient(to top, var(--bg-canvas), transparent);
 }
+
+/* Spotlight Search & Popover Transitions */
+@keyframes pic-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pic-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes pic-spotlight-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pic-spotlight-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+}
+
+@keyframes pic-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pic-backdrop-enter {
+  animation: pic-backdrop-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pic-backdrop-exit {
+  animation: pic-backdrop-out 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pic-spotlight-enter {
+  animation: pic-spotlight-in 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pic-spotlight-exit {
+  animation: pic-spotlight-out 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pic-popover-enter {
+  animation: pic-popover-in 150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+:root[data-motion="reduced"] .pic-backdrop-enter,
+:root[data-motion="reduced"] .pic-backdrop-exit,
+:root[data-motion="reduced"] .pic-spotlight-enter,
+:root[data-motion="reduced"] .pic-spotlight-exit,
+:root[data-motion="reduced"] .pic-popover-enter {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}

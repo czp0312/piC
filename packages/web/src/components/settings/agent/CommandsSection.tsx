@@ -3,6 +3,7 @@ import { Play, Plus, Slash, Trash2 } from "lucide-react";
 import type { CommandTemplate } from "@pic/protocol";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
+import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 export function CommandsSection() {
   const msg = useAppStore((s) => s.messages);
@@ -36,7 +37,7 @@ export function CommandsSection() {
 
   async function handleSave() {
     if (!name.trim()) {
-      setFormError("Please enter a command name.");
+      setFormError(msg.settings.commands.errName);
       return;
     }
     if (scope === "project" && !activeWs?.path) {
@@ -74,7 +75,7 @@ export function CommandsSection() {
             style={{ background: "var(--accent)", color: "var(--accent-text)" }}
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>New Command</span>
+            <span>{msg.settings.commands.newCommand}</span>
           </button>
         }
       >
@@ -86,7 +87,7 @@ export function CommandsSection() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Command Name
+                  {msg.settings.commands.name}
                 </label>
                 <input
                   value={name}
@@ -102,7 +103,7 @@ export function CommandsSection() {
               </div>
               <div>
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Argument Hint
+                  {msg.settings.commands.argHint}
                 </label>
                 <input
                   value={argumentHint}
@@ -118,32 +119,28 @@ export function CommandsSection() {
               </div>
               <div>
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Scope
+                  {msg.settings.commands.scope}
                 </label>
-                <select
+                <SelectDropdown<"user" | "project">
                   value={scope}
-                  onChange={(e) => setScope(e.target.value as "user" | "project")}
-                  className="h-9 w-full rounded-xl px-3 outline-none"
-                  style={{
-                    background: "var(--bg-input)",
-                    border: "1px solid var(--border-2)",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  <option value="user">{msg.common.userScope}</option>
-                  <option value="project">{msg.common.projectScope}</option>
-                </select>
+                  onChange={setScope}
+                  className="w-full"
+                  options={[
+                    { value: "user", label: msg.common.userScope },
+                    { value: "project", label: msg.common.projectScope },
+                  ]}
+                />
               </div>
             </div>
 
             <div>
               <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                Description
+                {msg.settings.commands.description}
               </label>
               <input
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Shown in / autocomplete"
+                placeholder={msg.settings.commands.descPlaceholder}
                 className="w-full rounded-xl px-3 py-2 outline-none"
                 style={{
                   background: "var(--bg-input)",
@@ -155,7 +152,7 @@ export function CommandsSection() {
 
             <div>
               <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                Prompt Template Body
+                {msg.settings.commands.templateBody}
               </label>
               <textarea
                 rows={4}
@@ -200,7 +197,7 @@ export function CommandsSection() {
         <div className="space-y-2">
           {commands.length === 0 ? (
             <div className="py-4 text-center text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-              No slash command templates saved yet.
+              {msg.settings.commands.empty}
             </div>
           ) : (
             commands.map((cmd) => (
@@ -222,7 +219,7 @@ export function CommandsSection() {
                       className="rounded-full px-2 py-0.5 text-[10px]"
                       style={{ background: "var(--bg-overlay)", color: "var(--pi-blue-strong)" }}
                     >
-                      {cmd.scope}
+                      {cmd.scope === "project" ? msg.common.projectShort : msg.common.userShort}
                     </span>
                   </div>
                   <p className="mt-0.5 truncate" style={{ color: "var(--text-secondary)" }}>
@@ -240,7 +237,7 @@ export function CommandsSection() {
                     style={{ background: "var(--bg-overlay)", border: "1px solid var(--border-2)" }}
                   >
                     <Play className="h-3 w-3" />
-                    <span>Use</span>
+                    <span>{msg.common.use}</span>
                   </button>
                   <button
                     type="button"

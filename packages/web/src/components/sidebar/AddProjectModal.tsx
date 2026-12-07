@@ -941,7 +941,7 @@ export function AddProjectModal() {
               <input
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="Display Name (optional)"
+                placeholder={`${msg.settings.remote.displayName} (${msg.settings.remote.displayNamePlaceholder})`}
                 className="w-full rounded-[12px] px-3.5 py-2 outline-none"
                 style={{
                   background: "var(--bg-input)",
@@ -954,7 +954,7 @@ export function AddProjectModal() {
                 <input
                   value={newDistro}
                   onChange={(e) => setNewDistro(e.target.value)}
-                  placeholder="WSL Distro (e.g. Ubuntu-22.04)"
+                  placeholder={`${msg.settings.remote.wslDistro} (Ubuntu-22.04)`}
                   className="w-full rounded-[12px] px-3.5 py-2 outline-none"
                   style={{
                     background: "var(--bg-input)",
@@ -969,7 +969,7 @@ export function AddProjectModal() {
                   <input
                     value={newHost}
                     onChange={(e) => setNewHost(e.target.value)}
-                    placeholder="Host / IP"
+                    placeholder={msg.settings.remote.hostIp}
                     className="col-span-2 rounded-[12px] px-3.5 py-2 outline-none"
                     style={{
                       background: "var(--bg-input)",
@@ -980,7 +980,7 @@ export function AddProjectModal() {
                   <input
                     value={newUser}
                     onChange={(e) => setNewUser(e.target.value)}
-                    placeholder="Username"
+                    placeholder={msg.settings.remote.username}
                     className="rounded-[12px] px-3.5 py-2 outline-none"
                     style={{
                       background: "var(--bg-input)",
@@ -991,7 +991,7 @@ export function AddProjectModal() {
                   <input
                     value={newPort}
                     onChange={(e) => setNewPort(e.target.value)}
-                    placeholder="Port (22)"
+                    placeholder={`${msg.settings.remote.port} (22)`}
                     className="rounded-[12px] px-3.5 py-2 outline-none"
                     style={{
                       background: "var(--bg-input)",
@@ -1002,7 +1002,7 @@ export function AddProjectModal() {
                   <input
                     value={newKey}
                     onChange={(e) => setNewKey(e.target.value)}
-                    placeholder="IdentityFile path (optional)"
+                    placeholder={msg.settings.remote.keyPath}
                     className="col-span-2 rounded-[12px] px-3.5 py-2 outline-none"
                     style={{
                       background: "var(--bg-input)",
@@ -1017,7 +1017,7 @@ export function AddProjectModal() {
                 <input
                   value={newContainer}
                   onChange={(e) => setNewContainer(e.target.value)}
-                  placeholder="Running Container Name / ID"
+                  placeholder={msg.settings.remote.containerName}
                   className="w-full rounded-[12px] px-3.5 py-2 outline-none"
                   style={{
                     background: "var(--bg-input)",

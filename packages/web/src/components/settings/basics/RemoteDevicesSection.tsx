@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Box, FolderPlus, Plus, RefreshCw, Server, Terminal, Trash2 } from "lucide-react";
 import type { RemoteDeviceProfile, RemoteDeviceRuntimeStatus } from "@pic/protocol";
+import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
 
@@ -56,7 +57,7 @@ export function RemoteDevicesSection() {
     let profile: RemoteDeviceProfile;
     if (tab === "wsl") {
       if (!distro.trim()) {
-        setFormError("Please enter a WSL distribution name.");
+        setFormError(msg.settings.remote.errDistro);
         return;
       }
       profile = {
@@ -69,7 +70,7 @@ export function RemoteDevicesSection() {
       };
     } else if (tab === "ssh") {
       if (!host.trim()) {
-        setFormError("Please enter an SSH host or IP address.");
+        setFormError(msg.settings.remote.errHost);
         return;
       }
       profile = {
@@ -85,7 +86,7 @@ export function RemoteDevicesSection() {
       };
     } else {
       if (!container.trim()) {
-        setFormError("Please enter a Docker container name or ID.");
+        setFormError(msg.settings.remote.errContainer);
         return;
       }
       profile = {
@@ -115,8 +116,8 @@ export function RemoteDevicesSection() {
       const res = await rpc<RemoteDeviceRuntimeStatus>("remote.testConnection", { deviceId });
       pushToast(
         res.status === "online"
-          ? `Connected: pi ${res.piVersion || "ready"}`
-          : res.error || "Connection failed",
+          ? formatMsg(msg.settings.remote.connectedToast, { version: res.piVersion || "ready" })
+          : res.error || msg.settings.remote.connectFailed,
         res.status === "online" ? "info" : "error",
       );
     } finally {
@@ -196,12 +197,12 @@ export function RemoteDevicesSection() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Display Name
+                  {msg.settings.remote.displayName}
                 </label>
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Optional alias"
+                  placeholder={msg.settings.remote.displayNamePlaceholder}
                   className="w-full rounded-xl px-3 py-2 outline-none"
                   style={{
                     background: "var(--bg-input)",
@@ -213,7 +214,7 @@ export function RemoteDevicesSection() {
 
               <div>
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Remote pi Binary
+                  {msg.settings.remote.remotePiPath}
                 </label>
                 <input
                   value={remotePiPath}
@@ -231,12 +232,12 @@ export function RemoteDevicesSection() {
               {tab === "wsl" && (
                 <div className="sm:col-span-2">
                   <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                    WSL Distro
+                    {msg.settings.remote.wslDistro}
                   </label>
                   <input
                     value={distro}
                     onChange={(e) => setDistro(e.target.value)}
-                    placeholder="Distro (e.g. Ubuntu-22.04)"
+                    placeholder="Ubuntu-22.04"
                     className="w-full rounded-xl px-3 py-2 outline-none"
                     style={{
                       background: "var(--bg-input)",
@@ -251,12 +252,12 @@ export function RemoteDevicesSection() {
                 <>
                   <div>
                     <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                      Host / IP
+                      {msg.settings.remote.hostIp}
                     </label>
                     <input
                       value={host}
                       onChange={(e) => setHost(e.target.value)}
-                      placeholder="10.0.0.8 or host alias"
+                      placeholder="10.0.0.8"
                       className="w-full rounded-xl px-3 py-2 outline-none"
                       style={{
                         background: "var(--bg-input)",
@@ -267,7 +268,7 @@ export function RemoteDevicesSection() {
                   </div>
                   <div>
                     <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                      Username
+                      {msg.settings.remote.username}
                     </label>
                     <input
                       value={user}
@@ -283,7 +284,7 @@ export function RemoteDevicesSection() {
                   </div>
                   <div>
                     <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                      Port
+                      {msg.settings.remote.port}
                     </label>
                     <input
                       value={port}
@@ -299,7 +300,7 @@ export function RemoteDevicesSection() {
                   </div>
                   <div>
                     <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                      Key Path (optional)
+                      {msg.settings.remote.keyPath}
                     </label>
                     <input
                       value={identityFile}
@@ -319,7 +320,7 @@ export function RemoteDevicesSection() {
               {tab === "docker" && (
                 <div className="sm:col-span-2">
                   <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                    Container Name / ID
+                    {msg.settings.remote.containerName}
                   </label>
                   <input
                     value={container}
@@ -428,7 +429,7 @@ export function RemoteDevicesSection() {
         <div className="mt-4 pt-3" style={{ borderTop: "0.5px solid var(--divider)" }}>
           <div className="mb-2 flex items-center justify-between text-[12px]">
             <span className="font-medium" style={{ color: "var(--text-secondary)" }}>
-              Auto-discovered ({tab.toUpperCase()})
+              {formatMsg(msg.settings.remote.autoDiscovered, { kind: tab.toUpperCase() })}
             </span>
             <button
               type="button"
@@ -445,7 +446,7 @@ export function RemoteDevicesSection() {
             <div className="flex flex-wrap gap-2">
               {wslList.length === 0 ? (
                 <span className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-                  No WSL distributions detected.
+                  {msg.settings.remote.noWsl}
                 </span>
               ) : (
                 wslList.map((d) => (
@@ -473,7 +474,7 @@ export function RemoteDevicesSection() {
             <div className="flex flex-wrap gap-2">
               {sshHosts.length === 0 ? (
                 <span className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-                  No hosts in ~/.ssh/config.
+                  {msg.settings.remote.noSsh}
                 </span>
               ) : (
                 sshHosts.map((h) => (
@@ -503,11 +504,11 @@ export function RemoteDevicesSection() {
             <div className="flex flex-wrap gap-2">
               {!dockerInfo.available ? (
                 <span className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-                  Docker CLI is not running or not installed on this machine.
+                  {msg.settings.remote.dockerUnavailable}
                 </span>
               ) : dockerInfo.containers.length === 0 ? (
                 <span className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-                  No running containers found.
+                  {msg.settings.remote.noContainers}
                 </span>
               ) : (
                 dockerInfo.containers.map((c) => (

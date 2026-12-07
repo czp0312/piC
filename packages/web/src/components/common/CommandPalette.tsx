@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
-import { Folder, MessageSquare, Search, Settings, Sparkles } from "lucide-react";
-import { useAppStore, type SettingsSectionId } from "../../stores/appStore.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CornerDownLeft, Folder, MessageSquare, Search, X } from "lucide-react";
+import { formatMsg } from "../../i18n/index.js";
+import { useAppStore } from "../../stores/appStore.js";
 
 export function CommandPalette() {
   const open = useAppStore((s) => s.commandPaletteOpen);
@@ -9,91 +10,102 @@ export function CommandPalette() {
   const sessions = useAppStore((s) => s.sessions);
   const workspaces = useAppStore((s) => s.workspaces);
   const openOrResumeSession = useAppStore((s) => s.openOrResumeSession);
-  const createNewSession = useAppStore((s) => s.createNewSessionInWorkspace);
-  const openSettings = useAppStore((s) => s.openSettings);
-  const selectWorkspace = useAppStore((s) => s.selectWorkspace);
-  const closeSettings = useAppStore((s) => s.closeSettings);
 
+  const [mounted, setMounted] = useState(open);
+  const [closing, setClosing] = useState(false);
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  const items = useMemo(() => {
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setClosing(false);
+      setQuery("");
+      setActiveIndex(0);
+      const focusTimer = window.setTimeout(() => {
+        inputRef.current?.focus();
+      }, 25);
+      return () => window.clearTimeout(focusTimer);
+    }
+    if (mounted) {
+      setClosing(true);
+      const exitTimer = window.setTimeout(() => {
+        setMounted(false);
+        setClosing(false);
+      }, 170);
+      return () => window.clearTimeout(exitTimer);
+    }
+    return undefined;
+  }, [open, mounted]);
+
+  const chatItems = useMemo(() => {
+    const sorted = sessions.toSorted((a, b) => {
+      if (a.isRunning !== b.isRunning) return a.isRunning ? -1 : 1;
+      return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+    });
+
+    const mapped = sorted.map((s) => {
+      const normCwd = (s.cwd || "").replace(/\\/g, "/").toLowerCase();
+      const ws =
+        workspaces.find((w) => w.id === s.workspaceId) ??
+        workspaces.find((w) => w.path.replace(/\\/g, "/").toLowerCase() === normCwd);
+      const label = s.name || s.firstPrompt || msg.sidebar.newSession;
+      const preview =
+        s.name && s.firstPrompt && s.firstPrompt !== s.name ? s.firstPrompt : "";
+      return {
+        session: s,
+        workspace: ws,
+        label,
+        preview,
+        projectName: ws?.name || "",
+      };
+    });
+
     const q = query.trim().toLowerCase();
-    const list: Array<{
-      id: string;
-      group: string;
-      label: string;
-      detail?: string;
-      kind: "action" | "workspace" | "session" | "setting";
-      run: () => void;
-    }> = [
-      {
-        id: "act-new",
-        group: msg.palette.actions,
-        label: msg.sidebar.newSession,
-        kind: "action",
-        run: () => void createNewSession(),
-      },
-    ];
-
-    for (const key of Object.keys(msg.settings.sections) as SettingsSectionId[]) {
-      list.push({
-        id: `set-${key}`,
-        group: msg.palette.settings,
-        label: msg.settings.sections[key],
-        kind: "setting",
-        run: () => openSettings(key),
-      });
-    }
-
-    for (const w of workspaces) {
-      list.push({
-        id: `ws-${w.id}`,
-        group: msg.palette.workspaces,
-        label: w.name,
-        detail: w.deviceLabel ? `${w.deviceLabel} · ${w.path}` : w.path,
-        kind: "workspace",
-        run: () => {
-          selectWorkspace(w.id);
-          closeSettings();
-        },
-      });
-    }
-
-    for (const s of sessions.slice(0, 30)) {
-      list.push({
-        id: `sess-${s.id}`,
-        group: msg.palette.sessions,
-        label: s.name || s.firstPrompt || s.id,
-        detail: s.cwd,
-        kind: "session",
-        run: () =>
-          void openOrResumeSession({
-            sessionId: s.id,
-            sessionFile: s.filePath || undefined,
-            cwd: s.cwd,
-          }),
-      });
-    }
-
-    if (!q) return list.slice(0, 20);
-    return list.filter(
-      (i) =>
-        i.label.toLowerCase().includes(q) ||
-        (i.detail || "").toLowerCase().includes(q) ||
-        i.group.toLowerCase().includes(q),
+    if (!q) return mapped.slice(0, 30);
+    return mapped.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.preview.toLowerCase().includes(q) ||
+        item.projectName.toLowerCase().includes(q) ||
+        (item.session.cwd || "").toLowerCase().includes(q),
     );
-  }, [query, msg, workspaces, sessions]);
+  }, [sessions, workspaces, query, msg.sidebar.newSession]);
 
-  if (!open) return null;
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  if (!mounted) return null;
+
+  const selectItem = (item: (typeof chatItems)[number]) => {
+    setOpen(false);
+    void openOrResumeSession({
+      sessionId: item.session.id,
+      sessionFile: item.session.filePath || undefined,
+      workspaceId: item.workspace?.id,
+      cwd: item.workspace?.path || item.session.cwd,
+      remoteDeviceId: item.workspace?.remoteDeviceId,
+    });
+  };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] px-4"
-      style={{ background: "var(--scrim)" }}
+      className={`fixed inset-0 z-50 flex items-start justify-center px-4 pt-[11vh] ${
+        closing ? "pic-backdrop-exit" : "pic-backdrop-enter"
+      }`}
+      style={{
+        background: "var(--scrim)",
+        backdropFilter: "blur(6px)",
+        WebkitBackdropFilter: "blur(6px)",
+      }}
       onClick={() => setOpen(false)}
     >
       <div
-        className="w-full max-w-2xl overflow-hidden rounded-2xl"
+        className={`macos-glass w-full max-w-2xl overflow-hidden rounded-[22px] ${
+          closing ? "pic-spotlight-exit" : "pic-spotlight-enter"
+        }`}
         style={{
           background: "var(--bg-overlay)",
           border: "1px solid var(--border-2)",
@@ -102,70 +114,143 @@ export function CommandPalette() {
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="flex items-center gap-3 px-4 py-3"
+          className="flex items-center gap-3 px-4 py-3.5"
           style={{ borderBottom: "0.5px solid var(--border-1)" }}
         >
-          <Search className="h-4 w-4 shrink-0" style={{ color: "var(--text-tertiary)" }} />
+          <Search className="h-4 w-4 shrink-0" style={{ color: "var(--accent)" }} />
           <input
-            autoFocus
+            ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape") setOpen(false);
-              if (e.key === "Enter" && items[0]) {
-                items[0].run();
+              if (e.key === "Escape") {
                 setOpen(false);
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setActiveIndex((prev) =>
+                  chatItems.length ? (prev + 1) % chatItems.length : 0,
+                );
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setActiveIndex((prev) =>
+                  chatItems.length ? (prev - 1 + chatItems.length) % chatItems.length : 0,
+                );
+              } else if (e.key === "Enter" && chatItems[activeIndex]) {
+                e.preventDefault();
+                selectItem(chatItems[activeIndex]);
               }
             }}
             placeholder={msg.palette.placeholder}
             className="w-full bg-transparent text-[15px] outline-none"
             style={{ color: "var(--text-primary)" }}
           />
+          {query && (
+            <button
+              type="button"
+              title={msg.common.clear}
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+              className="rounded-full p-1 transition-colors hover:bg-[var(--hover-bg)]"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
         <div className="max-h-96 overflow-y-auto p-2">
-          {items.length === 0 ? (
-            <div className="p-6 text-center text-[13px]" style={{ color: "var(--text-tertiary)" }}>
+          {chatItems.length === 0 ? (
+            <div className="p-8 text-center text-[13px]" style={{ color: "var(--text-tertiary)" }}>
               {msg.palette.noResults}
             </div>
           ) : (
-            items.map((item) => {
-              const Icon =
-                item.kind === "workspace"
-                  ? Folder
-                  : item.kind === "session"
-                    ? MessageSquare
-                    : item.kind === "setting"
-                      ? Settings
-                      : Sparkles;
+            chatItems.map((item, idx) => {
+              const selected = idx === activeIndex;
               return (
                 <button
-                  key={item.id}
+                  key={item.session.id}
                   type="button"
-                  onClick={() => {
-                    item.run();
-                    setOpen(false);
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => selectItem(item)}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors"
+                  style={{
+                    background: selected ? "var(--hover-bg)" : "transparent",
                   }}
-                  className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-[13px] hover:bg-[var(--hover-bg)]"
                 >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <Icon className="h-4 w-4 shrink-0" style={{ color: "var(--text-secondary)" }} />
-                    <span className="truncate font-medium" style={{ color: "var(--text-primary)" }}>
-                      {item.label}
+                  <span className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        item.session.isRunning ? "animate-pulse" : ""
+                      }`}
+                      style={{
+                        background: item.session.isRunning
+                          ? "var(--accent)"
+                          : selected
+                            ? "var(--pi-blue)"
+                            : "var(--border-3)",
+                      }}
+                    />
+                    <MessageSquare
+                      className="h-4 w-4 shrink-0"
+                      style={{ color: selected ? "var(--accent)" : "var(--text-secondary)" }}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className="block truncate font-medium"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {item.label}
+                      </span>
+                      {item.preview && (
+                        <span
+                          className="block truncate text-[11.5px]"
+                          style={{ color: "var(--text-tertiary)" }}
+                        >
+                          {item.preview}
+                        </span>
+                      )}
                     </span>
-                    {item.detail && (
-                      <span className="truncate text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                        {item.detail}
+                  </span>
+
+                  <span className="flex shrink-0 items-center gap-2">
+                    {item.projectName && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
+                        style={{
+                          background: "var(--bg-surface-2)",
+                          color: "var(--text-secondary)",
+                          border: "0.5px solid var(--border-1)",
+                        }}
+                      >
+                        <Folder className="h-3 w-3" />
+                        <span>{item.projectName}</span>
                       </span>
                     )}
-                  </span>
-                  <span className="shrink-0 text-[11px]" style={{ color: "var(--text-caption)" }}>
-                    {item.group}
+                    {selected && (
+                      <CornerDownLeft
+                        className="h-3.5 w-3.5 shrink-0"
+                        style={{ color: "var(--text-tertiary)" }}
+                      />
+                    )}
                   </span>
                 </button>
               );
             })
           )}
+        </div>
+
+        <div
+          className="flex items-center justify-between px-4 py-2 text-[11px]"
+          style={{
+            borderTop: "0.5px solid var(--border-1)",
+            color: "var(--text-tertiary)",
+            background: "var(--bg-surface-2)",
+          }}
+        >
+          <span>{formatMsg(msg.palette.countLabel, { count: chatItems.length })}</span>
+          <span>{msg.palette.hint}</span>
         </div>
       </div>
     </div>

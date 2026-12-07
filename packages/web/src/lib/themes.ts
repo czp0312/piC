@@ -3,7 +3,7 @@ import type { AppSettings, ThemeMode, ThemeScheme } from "@pic/protocol";
 export const BUILTIN_THEMES: ThemeScheme[] = [
   {
     id: "claude",
-    name: "Pi Claude (Default)",
+    name: "Warm Paper",
     builtin: true,
     accent: "#e07667",
     canvasLight: "#fcfbfa",

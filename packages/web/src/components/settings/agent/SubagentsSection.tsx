@@ -4,6 +4,7 @@ import type { SubagentProfile, ThinkingLevel } from "@pic/protocol";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
 import { findModelDisplay, ModelSelector } from "../../common/ModelSelector.js";
+import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 const TOOL_CHOICES = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
 
@@ -122,7 +123,7 @@ export function SubagentsSection() {
               style={{ background: "var(--accent)", color: "var(--accent-text)" }}
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>New Subagent</span>
+              <span>{msg.settings.subagents.newSubagent}</span>
             </button>
           </div>
         }
@@ -175,7 +176,7 @@ export function SubagentsSection() {
                   style={{ background: "var(--accent)", color: "var(--accent-text)" }}
                 >
                   <Play className="h-3 w-3" />
-                  <span>Launch</span>
+                  <span>{msg.common.launch}</span>
                 </button>
                 <button
                   type="button"
@@ -209,12 +210,12 @@ export function SubagentsSection() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11.5px] font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Name
+                  {msg.settings.subagents.name}
                 </label>
                 <input
                   value={editing.name}
                   onChange={(e) => setEditing({ ...editing, name: e.target.value })}
-                  placeholder="e.g. Research Scout"
+                  placeholder={msg.settings.subagents.namePlaceholder}
                   className="w-full rounded-xl px-3 py-2 text-[13px] outline-none"
                   style={{
                     background: "var(--bg-input)",
@@ -226,7 +227,7 @@ export function SubagentsSection() {
 
               <div>
                 <label className="mb-1 block text-[11.5px] font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Scope
+                  {msg.settings.subagents.scope}
                 </label>
                 <div
                   className="grid grid-cols-2 gap-1 rounded-full p-0.5 text-[12px]"
@@ -256,7 +257,7 @@ export function SubagentsSection() {
 
               <div>
                 <label className="mb-1 block text-[11.5px] font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Custom Model
+                  {msg.settings.subagents.customModel}
                 </label>
                 <ModelSelector
                   value={editing.model ?? ""}
@@ -270,37 +271,33 @@ export function SubagentsSection() {
 
               <div>
                 <label className="mb-1 block text-[11.5px] font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Thinking Level
+                  {msg.settings.subagents.thinkingLevel}
                 </label>
-                <select
+                <SelectDropdown<ThinkingLevel>
                   value={editing.thinkingLevel ?? "medium"}
-                  onChange={(e) =>
-                    setEditing({ ...editing, thinkingLevel: e.target.value as ThinkingLevel })
-                  }
-                  className="h-9 w-full rounded-xl px-3 text-[13px] outline-none"
-                  style={{
-                    background: "var(--bg-input)",
-                    border: "1px solid var(--border-2)",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  {["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((l) => (
-                    <option key={l} value={l}>
-                      {l}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setEditing({ ...editing, thinkingLevel: val })}
+                  className="w-full"
+                  options={[
+                    { value: "off", label: msg.common.thinkingLevels.off },
+                    { value: "minimal", label: msg.common.thinkingLevels.minimal },
+                    { value: "low", label: msg.common.thinkingLevels.low },
+                    { value: "medium", label: msg.common.thinkingLevels.medium },
+                    { value: "high", label: msg.common.thinkingLevels.high },
+                    { value: "xhigh", label: msg.common.thinkingLevels.xhigh },
+                    { value: "max", label: msg.common.thinkingLevels.max },
+                  ]}
+                />
               </div>
             </div>
 
             <div>
               <label className="mb-1 block text-[11.5px] font-medium" style={{ color: "var(--text-secondary)" }}>
-                Description
+                {msg.settings.subagents.description}
               </label>
               <input
                 value={editing.description}
                 onChange={(e) => setEditing({ ...editing, description: e.target.value })}
-                placeholder="Short description of what this subagent specializes in"
+                placeholder={msg.settings.subagents.descPlaceholder}
                 className="w-full rounded-xl px-3 py-2 text-[12.5px] outline-none"
                 style={{
                   background: "var(--bg-input)",
@@ -312,7 +309,7 @@ export function SubagentsSection() {
 
             <div>
               <label className="mb-1.5 block text-[11.5px] font-medium" style={{ color: "var(--text-secondary)" }}>
-                Allowed Tools
+                {msg.settings.subagents.allowedTools}
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {TOOL_CHOICES.map((tool) => {
@@ -345,13 +342,13 @@ export function SubagentsSection() {
 
             <div>
               <label className="mb-1 block text-[11.5px] font-medium" style={{ color: "var(--text-secondary)" }}>
-                System Prompt
+                {msg.settings.subagents.systemPrompt}
               </label>
               <textarea
                 rows={4}
                 value={editing.systemPrompt}
                 onChange={(e) => setEditing({ ...editing, systemPrompt: e.target.value })}
-                placeholder="System prompt instructions for this subagent..."
+                placeholder={msg.settings.subagents.promptPlaceholder}
                 className="w-full rounded-xl p-3 font-mono text-[12px] outline-none"
                 style={{
                   background: "var(--bg-input)",
@@ -380,7 +377,7 @@ export function SubagentsSection() {
                 type="button"
                 onClick={async () => {
                   if (!editing.name.trim()) {
-                    setFormError("Please enter a subagent name.");
+                    setFormError(msg.settings.subagents.nameRequired);
                     return;
                   }
                   const normalized: SubagentProfile = { ...editing, name: editing.name.trim() };

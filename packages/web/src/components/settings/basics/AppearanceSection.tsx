@@ -4,6 +4,7 @@ import type { ThemeMode, ThemeScheme } from "@pic/protocol";
 import { BUILTIN_THEMES } from "../../../lib/themes.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, SettingsRow, ToggleSwitch } from "../../common/BrandMark.js";
+import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 function ThemeEditorModal({
   initial,
@@ -81,8 +82,8 @@ function ThemeEditorModal({
           {/* Live Light & Dark Specimen Cards */}
           <div className="grid grid-cols-2 gap-3">
             {[
-              { label: "Light", bg: canvasLight, fg: textLight, code: codeLight },
-              { label: "Dark", bg: canvasDark, fg: textDark, code: codeDark },
+              { label: msg.settings.appearance.previewLight, bg: canvasLight, fg: textLight, code: codeLight },
+              { label: msg.settings.appearance.previewDark, bg: canvasDark, fg: textDark, code: codeDark },
             ].map((sp) => (
               <div
                 key={sp.label}
@@ -94,16 +95,16 @@ function ThemeEditorModal({
                 }}
               >
                 <div className="flex items-center justify-between text-[12px] font-semibold">
-                  <span>{sp.label} Preview</span>
+                  <span>{sp.label}</span>
                   <span
                     className="rounded-full px-2 py-0.5 text-[10px] text-white"
                     style={{ background: accent }}
                   >
-                    Accent
+                    {msg.settings.appearance.previewAccent}
                   </span>
                 </div>
                 <p className="mt-2 text-[12px] opacity-85" style={{ fontFamily: "var(--font-prose)" }}>
-                  Claude-inspired editorial prose with crisp hierarchy.
+                  {msg.settings.appearance.previewProse}
                 </p>
                 <pre
                   className="mt-2 rounded-lg p-2 font-mono text-[11px]"
@@ -127,7 +128,7 @@ function ThemeEditorModal({
             ].map((item) => (
               <label
                 key={item.label}
-                className="flex items-center justify-between rounded-lg px-2.5 py-2 text-[12px]"
+                className="flex items-center justify-between rounded-xl px-2.5 py-2 text-[12px]"
                 style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
               >
                 <span className="truncate">{item.label}</span>
@@ -140,20 +141,23 @@ function ThemeEditorModal({
               </label>
             ))}
 
-            <label
-              className="flex items-center justify-between rounded-lg px-2.5 py-2 text-[12px]"
+            <div
+              className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-[12px]"
               style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
             >
-              <span>{msg.settings.appearance.edgeStyle}</span>
-              <select
+              <span className="truncate">{msg.settings.appearance.edgeStyle}</span>
+              <SelectDropdown<"highlight" | "surface">
                 value={edges}
-                onChange={(e) => setEdges(e.target.value as "highlight" | "surface")}
-                className="bg-transparent text-[11px] outline-none"
-              >
-                <option value="highlight">Highlight</option>
-                <option value="surface">Surface</option>
-              </select>
-            </label>
+                onChange={setEdges}
+                size="sm"
+                align="right"
+                className="w-24"
+                options={[
+                  { value: "highlight", label: msg.settings.appearance.edgeHighlight },
+                  { value: "surface", label: msg.settings.appearance.edgeSurface },
+                ]}
+              />
+            </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
@@ -192,12 +196,12 @@ export function AppearanceSection() {
   const allThemes = [...BUILTIN_THEMES, ...appSettings.customThemes];
 
   function handleImportTheme() {
-    const json = window.prompt("Paste exported theme JSON:");
+    const json = window.prompt(msg.settings.appearance.importPrompt);
     if (!json) return;
     try {
       const parsed = JSON.parse(json) as ThemeScheme;
       if (!parsed.accent || !parsed.canvasLight || !parsed.canvasDark) {
-        throw new Error("Invalid theme JSON");
+        throw new Error(msg.settings.appearance.invalidJson);
       }
       const nextTheme: ThemeScheme = {
         ...parsed,
@@ -209,7 +213,7 @@ export function AppearanceSection() {
         themeId: nextTheme.id,
       });
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : "Invalid JSON", "error");
+      pushToast(err instanceof Error ? err.message : msg.settings.appearance.invalidJson, "error");
     }
   }
 
@@ -249,39 +253,29 @@ export function AppearanceSection() {
         </SettingsRow>
 
         <SettingsRow label={msg.settings.appearance.homeLayout}>
-          <select
+          <SelectDropdown<"studio" | "classic">
             value={appSettings.homeLayout}
-            onChange={(e) =>
-              void updateAppSettings({ homeLayout: e.target.value as "studio" | "classic" })
-            }
-            className="rounded-lg px-3 py-1.5 text-[13px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
-            }}
-          >
-            <option value="studio">Studio</option>
-            <option value="classic">Classic Editorial</option>
-          </select>
+            onChange={(v) => void updateAppSettings({ homeLayout: v })}
+            align="right"
+            className="w-40"
+            options={[
+              { value: "studio", label: msg.settings.appearance.layoutStudio },
+              { value: "classic", label: msg.settings.appearance.layoutClassic },
+            ]}
+          />
         </SettingsRow>
 
         <SettingsRow label={msg.settings.appearance.motion}>
-          <select
+          <SelectDropdown<"full" | "reduced">
             value={appSettings.motion}
-            onChange={(e) =>
-              void updateAppSettings({ motion: e.target.value as "full" | "reduced" })
-            }
-            className="rounded-lg px-3 py-1.5 text-[13px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
-            }}
-          >
-            <option value="full">{msg.settings.appearance.motionFull}</option>
-            <option value="reduced">{msg.settings.appearance.motionReduced}</option>
-          </select>
+            onChange={(v) => void updateAppSettings({ motion: v })}
+            align="right"
+            className="w-40"
+            options={[
+              { value: "full", label: msg.settings.appearance.motionFull },
+              { value: "reduced", label: msg.settings.appearance.motionReduced },
+            ]}
+          />
         </SettingsRow>
 
         <SettingsRow label={`${msg.settings.appearance.fontScale} (${Math.round(appSettings.fontScale * 100)}%)`}>
@@ -353,6 +347,8 @@ export function AppearanceSection() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {allThemes.map((theme) => {
             const active = appSettings.themeId === theme.id;
+            const builtinMap = msg.settings.appearance.builtinThemes as Record<string, string>;
+            const displayName = builtinMap[theme.id] ?? theme.name;
             return (
               <div
                 key={theme.id}
@@ -364,7 +360,7 @@ export function AppearanceSection() {
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[13px] font-semibold">{theme.name}</span>
+                  <span className="truncate text-[13px] font-semibold">{displayName}</span>
                   {active && <Check className="h-4 w-4 shrink-0" style={{ color: "var(--accent)" }} />}
                 </div>
                 <div className="mt-2.5 flex items-center gap-1.5">

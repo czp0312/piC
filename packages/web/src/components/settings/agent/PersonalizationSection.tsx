@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { Save } from "lucide-react";
+import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
+import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 type Kind = "AGENTS.md" | "SYSTEM.md" | "APPEND_SYSTEM.md";
 
@@ -22,7 +24,7 @@ export function PersonalizationSection() {
   async function loadFile() {
     if (scope === "project" && !activeWs) {
       setContent("");
-      setFilePath("Select a local project in the sidebar first.");
+      setFilePath(msg.settings.personalization.selectProjectFirst);
       return;
     }
     const res = await rpc<{ filePath: string; exists: boolean; content: string }>(
@@ -51,26 +53,24 @@ export function PersonalizationSection() {
     <div className="space-y-4">
       <SettingsCard
         title={msg.settings.sections.personalization}
-        description="Customize Pi instructions loaded globally (~/.pi/agent/) or per project (.pi/)."
+        description={msg.settings.personalization.desc}
         actions={
           <div className="flex items-center gap-2">
-            <select
+            <SelectDropdown<"user" | "project">
               value={scope}
-              onChange={(e) => setScope(e.target.value as "user" | "project")}
-              className="rounded-lg px-2.5 py-1 text-[12px] outline-none"
-              style={{
-                background: "var(--bg-input)",
-                border: "1px solid var(--border-2)",
-                color: "var(--text-primary)",
-              }}
-            >
-              <option value="user">{msg.common.userScope}</option>
-              <option value="project">{msg.common.projectScope}</option>
-            </select>
+              onChange={setScope}
+              size="sm"
+              align="right"
+              className="w-40"
+              options={[
+                { value: "user", label: msg.common.userScope },
+                { value: "project", label: msg.common.projectScope },
+              ]}
+            />
             <button
               type="button"
               onClick={() => void handleSave()}
-              className="flex items-center gap-1 rounded-lg px-3 py-1 text-[12px] font-medium"
+              className="macos-pill-btn flex items-center gap-1 px-3 py-1 text-[12px] font-medium"
               style={{ background: "var(--accent)", color: "var(--accent-text)" }}
             >
               <Save className="h-3.5 w-3.5" />
@@ -85,7 +85,7 @@ export function PersonalizationSection() {
               key={k}
               type="button"
               onClick={() => setKind(k)}
-              className="rounded-lg px-3 py-1 font-mono text-[12px]"
+              className="rounded-xl px-3 py-1 font-mono text-[12px]"
               style={{
                 background: kind === k ? "var(--accent-tint)" : "var(--bg-surface-2)",
                 color: kind === k ? "var(--accent)" : "var(--text-secondary)",
@@ -104,7 +104,7 @@ export function PersonalizationSection() {
           rows={14}
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          placeholder={`Write ${kind} Markdown instructions for Pi...`}
+          placeholder={formatMsg(msg.settings.personalization.placeholder, { kind })}
           className="w-full rounded-xl p-3 font-mono text-[12px] outline-none"
           style={{
             background: "var(--bg-input)",

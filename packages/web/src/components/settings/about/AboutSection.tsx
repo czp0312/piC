@@ -63,14 +63,14 @@ export function AboutSection() {
       >
         <div className="grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-2">
           {[
-            ["Pi CLI Version", serverInfo?.piStatus.version ?? "Not found"],
-            ["Daemon Server ID", serverInfo?.serverId ?? "—"],
-            ["Platform", `${serverInfo?.platform ?? "web"} (${serverInfo?.hostname ?? ""})`],
-            ["Agent Directory", serverInfo?.piStatus.agentDir ?? "—"],
+            [msg.settings.about.piCliVersion, serverInfo?.piStatus.version ?? msg.settings.about.notFound],
+            [msg.settings.about.daemonServerId, serverInfo?.serverId ?? "—"],
+            [msg.settings.about.platform, `${serverInfo?.platform ?? "web"} (${serverInfo?.hostname ?? ""})`],
+            [msg.settings.about.agentDir, serverInfo?.piStatus.agentDir ?? "—"],
           ].map(([k, v]) => (
             <div
               key={k}
-              className="rounded-lg px-3 py-2"
+              className="rounded-xl px-3 py-2"
               style={{ background: "var(--bg-surface-2)" }}
             >
               <div className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>

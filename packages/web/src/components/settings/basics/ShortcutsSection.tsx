@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { RotateCcw } from "lucide-react";
 import type { ShortcutBinding } from "@pic/protocol";
+import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
 
@@ -49,7 +50,13 @@ export function ShortcutsSection() {
     if (!chord) return;
     const conflict = shortcuts.find((s) => s.commandId !== commandId && s.keys === chord);
     if (conflict) {
-      pushToast(`Conflict with ${conflict.commandId} (${chord})`, "warning");
+      pushToast(
+        formatMsg(msg.settings.shortcuts.conflictToast, {
+          id: conflict.commandId,
+          keys: chord,
+        }),
+        "warning",
+      );
     }
     const next = shortcuts.map((s) => (s.commandId === commandId ? { ...s, keys: chord } : s));
     setRecordingId(null);
@@ -72,19 +79,19 @@ export function ShortcutsSection() {
             onClick={() =>
               void saveShortcuts(shortcuts.map((s) => ({ ...s, keys: s.defaultKeys })))
             }
-            className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px]"
+            className="macos-pill-btn flex items-center gap-1 px-3 py-1 text-[12px] hover:bg-[var(--hover-bg)]"
             style={{ border: "1px solid var(--border-2)" }}
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset All</span>
+            <span>{msg.common.resetAll}</span>
           </button>
         }
       >
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Filter shortcuts..."
-          className="mb-3 w-full rounded-lg px-3 py-1.5 text-[13px] outline-none"
+          placeholder={msg.settings.shortcuts.filterPlaceholder}
+          className="mb-3 w-full rounded-xl px-3 py-1.5 text-[13px] outline-none"
           style={{
             background: "var(--bg-input)",
             border: "1px solid var(--border-2)",
@@ -98,7 +105,7 @@ export function ShortcutsSection() {
             return (
               <div
                 key={item.commandId}
-                className="flex items-center justify-between rounded-lg px-3 py-2 text-[13px]"
+                className="flex items-center justify-between rounded-xl px-3 py-2 text-[13px]"
                 style={{ background: "var(--bg-surface-2)" }}
               >
                 <div>
@@ -115,14 +122,14 @@ export function ShortcutsSection() {
                     onKeyDown={(e) => {
                       if (isRecording) handleRecordKey(item.commandId, e);
                     }}
-                    className="rounded-md px-2.5 py-1 font-mono text-[12px]"
+                    className="rounded-lg px-2.5 py-1 font-mono text-[12px]"
                     style={{
                       background: isRecording ? "var(--accent-tint)" : "var(--bg-overlay)",
                       border: `1px solid ${isRecording ? "var(--accent)" : "var(--border-2)"}`,
                       color: isRecording ? "var(--accent)" : "var(--text-primary)",
                     }}
                   >
-                    {isRecording ? "Press keys..." : item.keys}
+                    {isRecording ? msg.settings.shortcuts.pressKeys : item.keys}
                   </button>
                   {item.keys !== item.defaultKeys && (
                     <button
@@ -134,7 +141,7 @@ export function ShortcutsSection() {
                           ),
                         )
                       }
-                      className="rounded p-1 opacity-70 hover:opacity-100"
+                      className="rounded-full p-1 opacity-70 hover:opacity-100"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                     </button>
@@ -146,12 +153,12 @@ export function ShortcutsSection() {
         </div>
       </SettingsCard>
 
-      <SettingsCard title="Pi CLI Keybindings (~/.pi/agent/keybindings.json)">
+      <SettingsCard title={msg.settings.shortcuts.cliKeybindings}>
         <textarea
           rows={6}
           value={piKeybindingsText}
           onChange={(e) => setPiKeybindingsText(e.target.value)}
-          className="w-full rounded-lg p-3 font-mono text-[12px] outline-none"
+          className="w-full rounded-xl p-3 font-mono text-[12px] outline-none"
           style={{
             background: "var(--bg-input)",
             border: "1px solid var(--border-2)",
@@ -167,10 +174,10 @@ export function ShortcutsSection() {
                 await rpc("settings.saveKeybindings", { data: parsed });
                 pushToast(msg.common.saved, "info");
               } catch (err) {
-                pushToast(err instanceof Error ? err.message : "Invalid JSON", "error");
+                pushToast(err instanceof Error ? err.message : msg.settings.appearance.invalidJson, "error");
               }
             }}
-            className="rounded-lg px-3.5 py-1.5 text-[12px] font-medium"
+            className="macos-pill-btn px-3.5 py-1.5 text-[12px] font-medium"
             style={{ background: "var(--accent)", color: "var(--accent-text)" }}
           >
             {msg.common.save}

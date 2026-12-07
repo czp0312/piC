@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Globe, RefreshCw } from "lucide-react";
+import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, SettingsRow, ToggleSwitch } from "../../common/BrandMark.js";
 
@@ -37,7 +38,7 @@ export function BrowserControlSection() {
           <button
             type="button"
             onClick={() => void probe()}
-            className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px]"
+            className="macos-pill-btn flex items-center gap-1 px-3 py-1 text-[12px] hover:bg-[var(--hover-bg)]"
             style={{ border: "1px solid var(--border-2)" }}
           >
             <RefreshCw className="h-3.5 w-3.5" />
@@ -45,7 +46,7 @@ export function BrowserControlSection() {
           </button>
         }
       >
-        <SettingsRow label="Enable Browser Automation">
+        <SettingsRow label={msg.settings.browser.enable}>
           <ToggleSwitch
             checked={appSettings.browserControl.enabled}
             onChange={(v) =>
@@ -56,11 +57,11 @@ export function BrowserControlSection() {
           />
         </SettingsRow>
 
-        <SettingsRow label="CDP Endpoint URL">
+        <SettingsRow label={msg.settings.browser.cdpUrl}>
           <input
             value={cdpUrl}
             onChange={(e) => setCdpUrl(e.target.value)}
-            className="w-60 rounded-lg px-2.5 py-1.5 font-mono text-[12px] outline-none"
+            className="w-60 rounded-xl px-2.5 py-1.5 font-mono text-[12px] outline-none"
             style={{
               background: "var(--bg-input)",
               border: "1px solid var(--border-2)",
@@ -75,14 +76,14 @@ export function BrowserControlSection() {
               });
               await probe();
             }}
-            className="rounded-lg px-3 py-1.5 text-[12px]"
+            className="macos-pill-btn px-3 py-1.5 text-[12px]"
             style={{ background: "var(--bg-surface-2)" }}
           >
             {msg.common.save}
           </button>
         </SettingsRow>
 
-        <SettingsRow label="Allow Insecure Certificates">
+        <SettingsRow label={msg.settings.browser.allowInsecure}>
           <ToggleSwitch
             checked={appSettings.browserControl.allowInsecureCerts}
             onChange={(v) =>
@@ -93,7 +94,7 @@ export function BrowserControlSection() {
           />
         </SettingsRow>
 
-        <SettingsRow label="Prefer Headless Browser">
+        <SettingsRow label={msg.settings.browser.preferHeadless}>
           <ToggleSwitch
             checked={appSettings.browserControl.preferHeadless}
             onChange={(v) =>
@@ -105,21 +106,26 @@ export function BrowserControlSection() {
         </SettingsRow>
 
         <div
-          className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl p-3 text-[12px]"
+          className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5 text-[12px]"
           style={{ background: "var(--bg-surface-2)" }}
         >
           <div className="space-y-1">
             <div className="flex items-center gap-2 font-medium">
               <Globe className="h-4 w-4" style={{ color: "var(--accent)" }} />
               <span>
-                Playwright / Browser MCP:{" "}
+                {msg.settings.browser.mcpLabel}:{" "}
                 {status?.playwrightMcpConfigured
                   ? status.browserMcpServers.join(", ")
-                  : "Not configured"}
+                  : msg.settings.browser.notConfigured}
               </span>
             </div>
             <div style={{ color: "var(--text-secondary)" }}>
-              CDP Status: {status?.cdpReachable ? `Connected (${status.cdpVersion})` : "Offline"}
+              {msg.settings.browser.cdpStatus}:{" "}
+              {status?.cdpReachable
+                ? formatMsg(msg.settings.browser.connected, {
+                    version: status.cdpVersion || "",
+                  })
+                : msg.settings.browser.offline}
             </div>
           </div>
 
@@ -128,13 +134,13 @@ export function BrowserControlSection() {
               type="button"
               onClick={async () => {
                 await rpc("capabilities.installPlaywrightMcp");
-                pushToast("Added Playwright MCP to ~/.pi/agent/mcp.json", "info");
+                pushToast(msg.settings.browser.installedToast, "info");
                 await probe();
               }}
-              className="rounded-lg px-3 py-1.5 font-medium"
+              className="macos-pill-btn px-3.5 py-1.5 font-medium"
               style={{ background: "var(--accent)", color: "var(--accent-text)" }}
             >
-              Install Playwright MCP
+              {msg.settings.browser.installPlaywright}
             </button>
           )}
         </div>

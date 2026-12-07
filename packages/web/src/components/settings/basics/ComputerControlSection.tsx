@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { Monitor } from "lucide-react";
+import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, SettingsRow, ToggleSwitch } from "../../common/BrandMark.js";
+import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 interface ComputerStatus {
   platform: string;
@@ -27,7 +29,7 @@ export function ComputerControlSection() {
   return (
     <div className="space-y-4">
       <SettingsCard title={msg.settings.sections.computer}>
-        <SettingsRow label="Enable Computer Use / Desktop Control">
+        <SettingsRow label={msg.settings.computer.enable}>
           <ToggleSwitch
             checked={appSettings.computerControl.enabled}
             onChange={(v) =>
@@ -38,34 +40,29 @@ export function ComputerControlSection() {
           />
         </SettingsRow>
 
-        <SettingsRow label="Safety Confirmation Policy">
-          <select
+        <SettingsRow label={msg.settings.computer.policy}>
+          <SelectDropdown<"always_ask" | "destructive_only" | "trusted">
             value={appSettings.computerControl.confirmationPolicy}
-            onChange={(e) =>
+            onChange={(v) =>
               void updateAppSettings({
-                computerControl: {
-                  ...appSettings.computerControl,
-                  confirmationPolicy: e.target.value as
-                    | "always_ask"
-                    | "destructive_only"
-                    | "trusted",
-                },
+                computerControl: { ...appSettings.computerControl, confirmationPolicy: v },
               })
             }
-            className="rounded-lg px-3 py-1.5 text-[13px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
-            }}
-          >
-            <option value="always_ask">Always ask before actions</option>
-            <option value="destructive_only">Ask on destructive actions</option>
-            <option value="trusted">Trusted autonomous mode</option>
-          </select>
+            align="right"
+            className="w-52"
+            options={[
+              { value: "always_ask", label: msg.settings.computer.policyAlwaysAsk },
+              { value: "destructive_only", label: msg.settings.computer.policyDestructiveOnly },
+              { value: "trusted", label: msg.settings.computer.policyTrusted },
+            ]}
+          />
         </SettingsRow>
 
-        <SettingsRow label={`Screen Capture Scale (${appSettings.computerControl.captureScale}x)`}>
+        <SettingsRow
+          label={formatMsg(msg.settings.computer.captureScale, {
+            scale: String(appSettings.computerControl.captureScale),
+          })}
+        >
           <input
             type="range"
             min="0.5"
@@ -85,14 +82,16 @@ export function ComputerControlSection() {
 
         {status && (
           <div
-            className="mt-3 rounded-xl p-3 text-[12px]"
+            className="mt-3 rounded-2xl p-3.5 text-[12px]"
             style={{ background: "var(--bg-surface-2)" }}
           >
             <div className="flex items-center gap-2 font-medium">
               <Monitor className="h-4 w-4" style={{ color: "var(--accent)" }} />
               <span>
                 {status.platform} ({status.arch}) ·{" "}
-                {status.cuaMcpConfigured ? "Desktop MCP Active" : "Native PowerShell / Shell Tools"}
+                {status.cuaMcpConfigured
+                  ? msg.settings.computer.desktopMcpActive
+                  : msg.settings.computer.nativeShellTools}
               </span>
             </div>
             <p className="mt-1" style={{ color: "var(--text-secondary)" }}>

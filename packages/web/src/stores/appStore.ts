@@ -27,6 +27,7 @@ import { getMessages, resolveLocale, type TranslationDict } from "../i18n/index.
 export type SettingsCategoryId = "basics" | "agent" | "stats" | "about";
 export type SettingsSectionId =
   | "general"
+  | "mobile"
   | "appearance"
   | "models"
   | "browser"

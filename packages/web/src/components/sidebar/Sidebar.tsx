@@ -104,7 +104,7 @@ export function Sidebar() {
           <button
             type="button"
             onClick={() => setCollapsed(false)}
-            title="Expand sidebar"
+            title={msg.sidebar.expandSidebar}
             className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
             style={{ color: "var(--text-secondary)" }}
           >
@@ -175,7 +175,7 @@ export function Sidebar() {
     return (
       <div key={ws.id} className="mb-1.5">
         <div
-          className="group flex min-h-[36px] items-center gap-1.5 rounded-[11px] px-2 py-1 transition-all hover:bg-[var(--hover-bg)]"
+          className="group relative flex min-h-[36px] items-center gap-1.5 overflow-hidden rounded-[11px] px-2 py-1 transition-all hover:bg-[var(--hover-bg)]"
           style={{
             background: isSelected ? "var(--bg-surface-1)" : undefined,
             border: isSelected ? "1px solid var(--border-1)" : "1px solid transparent",
@@ -188,7 +188,7 @@ export function Sidebar() {
               selectWorkspace(ws.id);
               toggleExpand(ws.id);
             }}
-            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+            className="flex min-w-0 flex-1 items-center gap-1.5 pr-1 text-left"
           >
             <span className="flex h-4 w-4 shrink-0 items-center justify-center" style={{ color: "var(--text-tertiary)" }}>
               {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
@@ -210,7 +210,8 @@ export function Sidebar() {
               )}
             </span>
             <span
-              className="truncate text-[13px] font-medium"
+              title={ws.name}
+              className="min-w-0 flex-1 truncate text-[13px] font-medium"
               style={{ color: isSelected ? "var(--text-primary)" : "var(--text-secondary)" }}
             >
               {ws.name}
@@ -236,58 +237,74 @@ export function Sidebar() {
             )}
           </button>
 
-          {/* Hover Actions (comfortably sized 28x28 targets) */}
-          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-            {ws.remoteDeviceId && (
+          {/* Overlaid Hover Actions (reserves 0px when idle so full project title is visible) */}
+          <div
+            className="pointer-events-none absolute inset-y-0 right-1 flex translate-x-1 items-center pl-6 opacity-0 transition-all duration-150 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-x-0 group-focus-within:opacity-100"
+            style={{
+              background: isSelected
+                ? "linear-gradient(to right, transparent, var(--bg-surface-1) 22px)"
+                : "linear-gradient(to right, transparent, var(--bg-sidebar) 22px)",
+            }}
+          >
+            <div
+              className="flex items-center gap-0.5 rounded-lg px-0.5 py-0.5"
+              style={{
+                background: isSelected ? "var(--bg-surface-1)" : "var(--bg-overlay)",
+                border: "0.5px solid var(--border-1)",
+                boxShadow: "0 1px 4px rgba(0, 0, 0, 0.06)",
+              }}
+            >
+              {ws.remoteDeviceId && (
+                <button
+                  type="button"
+                  title={msg.sidebar.connectDevice}
+                  onClick={() => void handleTestRemote(ws.remoteDeviceId!)}
+                  className="flex h-6.5 w-6.5 items-center justify-center rounded-md hover:bg-[var(--hover-bg)]"
+                  style={{ color: "var(--pi-blue)" }}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${isTesting ? "animate-spin" : ""}`} />
+                </button>
+              )}
               <button
                 type="button"
-                title={msg.sidebar.connectDevice}
-                onClick={() => void handleTestRemote(ws.remoteDeviceId!)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-surface-2)]"
-                style={{ color: "var(--pi-blue)" }}
+                title={msg.sidebar.newProjectSession}
+                onClick={() => void createNewSession(ws.id)}
+                className="flex h-6.5 w-6.5 items-center justify-center rounded-md hover:bg-[var(--hover-bg)]"
+                style={{ color: "var(--text-secondary)" }}
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${isTesting ? "animate-spin" : ""}`} />
+                <Plus className="h-3.5 w-3.5" />
               </button>
-            )}
-            <button
-              type="button"
-              title={msg.sidebar.newProjectSession}
-              onClick={() => void createNewSession(ws.id)}
-              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-surface-2)]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              title={msg.sidebar.openTerminal}
-              onClick={() => {
-                selectWorkspace(ws.id);
-                setSidePaneOpen(true, "terminal");
-              }}
-              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-surface-2)]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              <Terminal className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              title={ws.pinned ? msg.sidebar.unpinProject : msg.sidebar.pinProject}
-              onClick={() => void handleTogglePin(ws)}
-              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-surface-2)]"
-              style={{ color: ws.pinned ? "var(--pi-gold-ink)" : "var(--text-secondary)" }}
-            >
-              {ws.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-            </button>
-            <button
-              type="button"
-              title={msg.sidebar.removeProject}
-              onClick={() => void handleRemoveWorkspace(ws)}
-              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-surface-2)]"
-              style={{ color: "var(--text-tertiary)" }}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+              <button
+                type="button"
+                title={msg.sidebar.openTerminal}
+                onClick={() => {
+                  selectWorkspace(ws.id);
+                  setSidePaneOpen(true, "terminal");
+                }}
+                className="flex h-6.5 w-6.5 items-center justify-center rounded-md hover:bg-[var(--hover-bg)]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <Terminal className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title={ws.pinned ? msg.sidebar.unpinProject : msg.sidebar.pinProject}
+                onClick={() => void handleTogglePin(ws)}
+                className="flex h-6.5 w-6.5 items-center justify-center rounded-md hover:bg-[var(--hover-bg)]"
+                style={{ color: ws.pinned ? "var(--pi-gold-ink)" : "var(--text-secondary)" }}
+              >
+                {ws.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                title={msg.sidebar.removeProject}
+                onClick={() => void handleRemoveWorkspace(ws)}
+                className="flex h-6.5 w-6.5 items-center justify-center rounded-md hover:bg-[var(--hover-bg)]"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -305,6 +322,7 @@ export function Sidebar() {
                   <button
                     key={sess.id}
                     type="button"
+                    title={label}
                     onClick={() =>
                       void openOrResumeSession({
                         sessionId: sess.id,
@@ -364,6 +382,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => setCollapsed(true)}
+          title={msg.sidebar.collapseSidebar}
           className="rounded-full p-1.5 transition-colors hover:bg-[var(--hover-bg)]"
           style={{ color: "var(--text-secondary)" }}
         >
@@ -390,7 +409,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="flex h-8 items-center justify-between rounded-[12px] px-3 text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
+          className="group/search flex h-8 items-center justify-between rounded-[12px] px-3 text-[12px] transition-all duration-150 hover:bg-[var(--bg-surface-1)] active:scale-[0.985]"
           style={{
             background: "var(--hover-bg)",
             border: "0.5px solid var(--border-1)",
@@ -398,7 +417,7 @@ export function Sidebar() {
           }}
         >
           <span className="flex items-center gap-2">
-            <Search className="h-3.5 w-3.5" />
+            <Search className="h-3.5 w-3.5 transition-transform duration-150 group-hover/search:scale-110" />
             <span>{msg.sidebar.searchPlaceholder}</span>
           </span>
           <kbd

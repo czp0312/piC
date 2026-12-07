@@ -183,7 +183,7 @@ export function App() {
         <div
           role="separator"
           aria-orientation="vertical"
-          title="Drag to resize sidebar"
+          title={msg.sidebar.resizeSidebar}
           onMouseDown={(e) => {
             if (sidebarCollapsed) return;
             e.preventDefault();

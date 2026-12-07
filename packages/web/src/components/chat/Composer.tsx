@@ -406,12 +406,15 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                 }}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span className="capitalize">{currentThinking}</span>
+                <span>
+                  {msg.common.thinkingLevels[currentThinking as keyof typeof msg.common.thinkingLevels] ??
+                    currentThinking}
+                </span>
               </button>
 
               {thinkingMenuOpen && (
                 <div
-                  className="macos-glass absolute right-0 bottom-9 z-30 w-36 rounded-2xl p-1.5"
+                  className="macos-glass pic-popover-enter absolute right-0 bottom-9 z-30 w-40 rounded-2xl p-1.5"
                   style={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
@@ -426,12 +429,12 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                         setThinkingMenuOpen(false);
                         void setSessionThinkingLevel(lvl);
                       }}
-                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12px] capitalize hover:bg-[var(--hover-bg)]"
+                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
                       style={{
                         color: currentThinking === lvl ? "var(--accent)" : "var(--text-primary)",
                       }}
                     >
-                      <span>{lvl}</span>
+                      <span>{msg.common.thinkingLevels[lvl]}</span>
                     </button>
                   ))}
                 </div>
@@ -458,7 +461,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
               {modelPickerOpen && (
                 <div
-                  className="macos-glass absolute right-0 bottom-9 z-30 flex max-h-80 w-80 flex-col overflow-hidden rounded-2xl"
+                  className="macos-glass pic-popover-enter absolute right-0 bottom-9 z-30 flex max-h-80 w-80 flex-col overflow-hidden rounded-2xl"
                   style={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
@@ -470,7 +473,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                       autoFocus
                       value={modelSearch}
                       onChange={(e) => setModelSearch(e.target.value)}
-                      placeholder="Filter models..."
+                      placeholder={msg.common.filterModels}
                       className="w-full rounded-xl px-3 py-1.5 text-[12px] outline-none"
                       style={{
                         background: "var(--bg-input)",
@@ -482,7 +485,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                   <div className="flex-1 overflow-y-auto p-1.5">
                     {groupedModels.length === 0 ? (
                       <div className="p-3 text-center text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-                        {models.length === 0 ? "Open a session to load Pi models" : "No matches"}
+                        {models.length === 0 ? msg.common.noModels : msg.common.noMatches}
                       </div>
                     ) : (
                       groupedModels.map(([provider, list]) => (

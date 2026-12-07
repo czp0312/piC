@@ -424,8 +424,8 @@ export function SidePane() {
                       onKeyDown={(e) => {
                         if (e.key === "Enter") void sendTerminalLine();
                       }}
-                      placeholder="Type shell command and press Enter..."
-                      className="min-w-0 flex-1 rounded-lg px-2.5 py-1.5 font-mono text-[12px] outline-none"
+                      placeholder={msg.sidepane.terminalPlaceholder}
+                      className="min-w-0 flex-1 rounded-xl px-2.5 py-1.5 font-mono text-[12px] outline-none"
                       style={{
                         background: "var(--bg-input)",
                         border: "1px solid var(--border-2)",
@@ -435,10 +435,10 @@ export function SidePane() {
                     <button
                       type="button"
                       onClick={() => void sendTerminalLine()}
-                      className="rounded-lg px-3 py-1.5 font-medium"
+                      className="macos-pill-btn px-3 py-1.5 font-medium"
                       style={{ background: "var(--accent)", color: "var(--accent-text)" }}
                     >
-                      Run
+                      {msg.sidepane.run}
                     </button>
                   </div>
                 )}

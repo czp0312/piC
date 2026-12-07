@@ -9,15 +9,17 @@ import {
   Trash2,
 } from "lucide-react";
 import type { InstalledPackageInfo, MarketplacePackage, PackageCategory } from "@pic/protocol";
+import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
+import { SelectDropdown } from "../../common/SelectDropdown.js";
 
-const BUILTIN_EXTENSIONS = [
-  { id: "builtin:mcp", label: "MCP Client (builtin:mcp)" },
-  { id: "builtin:codemode", label: "Codemode Sandbox (builtin:codemode)" },
-  { id: "builtin:tool-search", label: "Deferred Tool Search (builtin:tool-search)" },
-  { id: "builtin:llama.cpp", label: "Local llama.cpp (builtin:llama.cpp)" },
-];
+const BUILTIN_IDS = [
+  "builtin:mcp",
+  "builtin:codemode",
+  "builtin:tool-search",
+  "builtin:llama.cpp",
+] as const;
 
 export function PluginsSection() {
   const msg = useAppStore((s) => s.messages);
@@ -72,7 +74,7 @@ export function PluginsSection() {
       setCatalog(res.packages);
       setCatalogSource(res.source);
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : "Failed to load pi.dev/packages", "error");
+      pushToast(err instanceof Error ? err.message : msg.settings.plugins.loadFailed, "error");
     } finally {
       setLoadingMarket(false);
     }
@@ -101,9 +103,9 @@ export function PluginsSection() {
         120_000,
       );
       if (res.exitCode !== 0) {
-        pushToast(res.stderr || "Install failed", "error");
+        pushToast(res.stderr || msg.settings.plugins.installFailed, "error");
       } else {
-        pushToast(`Installed ${source}`, "info");
+        pushToast(formatMsg(msg.settings.plugins.installedToast, { source }), "info");
         await loadInstalled();
         await loadMarketplace(false);
       }
@@ -125,9 +127,9 @@ export function PluginsSection() {
         60_000,
       );
       if (res.exitCode !== 0) {
-        pushToast(res.stderr || "Remove failed", "error");
+        pushToast(res.stderr || msg.settings.plugins.removeFailed, "error");
       } else {
-        pushToast(`Removed ${source}`, "info");
+        pushToast(formatMsg(msg.settings.plugins.removedToast, { source }), "info");
         await loadInstalled();
         await loadMarketplace(false);
       }
@@ -190,13 +192,13 @@ export function PluginsSection() {
               setBusyPkg("__update_all__");
               try {
                 await rpc("packages.update", {}, 120_000);
-                pushToast("Updated Pi packages", "info");
+                pushToast(msg.settings.plugins.updatedToast, "info");
                 await loadInstalled();
               } finally {
                 setBusyPkg(null);
               }
             }}
-            className="flex items-center gap-1 rounded-lg px-3 py-1.5 text-[12px]"
+            className="macos-pill-btn flex items-center gap-1 px-3 py-1.5 text-[12px]"
             style={{ border: "1px solid var(--border-2)" }}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${busyPkg === "__update_all__" ? "animate-spin" : ""}`} />
@@ -212,8 +214,8 @@ export function PluginsSection() {
               <input
                 value={manualSource}
                 onChange={(e) => setManualSource(e.target.value)}
-                placeholder="npm:@scope/pkg, git:github.com/user/repo, or ./local-ext"
-                className="min-w-[240px] flex-1 rounded-lg px-3 py-1.5 font-mono text-[12px] outline-none"
+                placeholder={msg.settings.plugins.manualPlaceholder}
+                className="min-w-[240px] flex-1 rounded-xl px-3 py-1.5 font-mono text-[12px] outline-none"
                 style={{
                   background: "var(--bg-input)",
                   border: "1px solid var(--border-2)",
@@ -232,7 +234,7 @@ export function PluginsSection() {
                 type="button"
                 disabled={!manualSource.trim() || Boolean(busyPkg)}
                 onClick={() => void handleInstall(manualSource.trim())}
-                className="rounded-lg px-3.5 py-1.5 text-[12px] font-medium disabled:opacity-50"
+                className="macos-pill-btn px-3.5 py-1.5 text-[12px] font-medium disabled:opacity-50"
                 style={{ background: "var(--accent)", color: "var(--accent-text)" }}
               >
                 {msg.settings.plugins.install}
@@ -242,7 +244,7 @@ export function PluginsSection() {
             <div className="mt-4 space-y-2">
               {installed.length === 0 ? (
                 <div className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-                  No Pi packages installed yet. Browse the Marketplace tab to install extensions, skills, themes, or prompts.
+                  {msg.settings.plugins.noInstalled}
                 </div>
               ) : (
                 installed.map((pkg) => (
@@ -280,21 +282,29 @@ export function PluginsSection() {
 
           <SettingsCard title={msg.settings.plugins.builtinTitle}>
             <div className="flex flex-wrap gap-2">
-              {BUILTIN_EXTENSIONS.map((b) => {
-                const enabled = !disabledBuiltins.has(b.id);
+              {BUILTIN_IDS.map((id) => {
+                const enabled = !disabledBuiltins.has(id);
+                const label =
+                  id === "builtin:mcp"
+                    ? msg.settings.plugins.builtinMcp
+                    : id === "builtin:codemode"
+                      ? msg.settings.plugins.builtinCodemode
+                      : id === "builtin:tool-search"
+                        ? msg.settings.plugins.builtinToolSearch
+                        : msg.settings.plugins.builtinLlama;
                 return (
                   <button
-                    key={b.id}
+                    key={id}
                     type="button"
-                    onClick={() => toggleBuiltin(b.id)}
-                    className="rounded-lg px-3 py-1.5 text-[12px] font-medium"
+                    onClick={() => toggleBuiltin(id)}
+                    className="rounded-xl px-3 py-1.5 text-[12px] font-medium"
                     style={{
                       background: enabled ? "var(--accent-tint)" : "var(--bg-surface-2)",
                       border: `1px solid ${enabled ? "var(--accent)" : "var(--border-1)"}`,
                       color: enabled ? "var(--accent)" : "var(--text-secondary)",
                     }}
                   >
-                    {b.label}
+                    {label} ({id})
                   </button>
                 );
               })}
@@ -303,13 +313,16 @@ export function PluginsSection() {
         </>
       ) : (
         <SettingsCard
-          title="Pi Package Catalog (https://pi.dev/packages)"
-          description={`Source: ${catalogSource} · ${catalog.length} packages`}
+          title={msg.settings.plugins.catalogTitle}
+          description={formatMsg(msg.settings.plugins.catalogSummary, {
+            source: catalogSource,
+            count: catalog.length,
+          })}
           actions={
             <button
               type="button"
               onClick={() => void loadMarketplace(true)}
-              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px]"
+              className="macos-pill-btn flex items-center gap-1 px-3 py-1 text-[12px] hover:bg-[var(--hover-bg)]"
               style={{ border: "1px solid var(--border-2)" }}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingMarket ? "animate-spin" : ""}`} />
@@ -320,7 +333,7 @@ export function PluginsSection() {
           {/* Search + Sort + Category Filter */}
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <div
-              className="flex min-w-[200px] flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5"
+              className="flex min-w-[200px] flex-1 items-center gap-2 rounded-xl px-3 py-1.5"
               style={{ background: "var(--bg-input)", border: "1px solid var(--border-2)" }}
             >
               <Search className="h-3.5 w-3.5" style={{ color: "var(--text-tertiary)" }} />
@@ -336,28 +349,25 @@ export function PluginsSection() {
               />
             </div>
 
-            <select
+            <SelectDropdown<"downloads" | "recent" | "name">
               value={sort}
-              onChange={(e) => setSort(e.target.value as "downloads" | "recent" | "name")}
-              className="rounded-lg px-3 py-1.5 text-[12px] outline-none"
-              style={{
-                background: "var(--bg-input)",
-                border: "1px solid var(--border-2)",
-                color: "var(--text-primary)",
-              }}
-            >
-              <option value="downloads">{msg.settings.plugins.sortDownloads}</option>
-              <option value="recent">{msg.settings.plugins.sortRecent}</option>
-              <option value="name">{msg.settings.plugins.sortName}</option>
-            </select>
+              onChange={setSort}
+              align="right"
+              className="w-40"
+              options={[
+                { value: "downloads", label: msg.settings.plugins.sortDownloads },
+                { value: "recent", label: msg.settings.plugins.sortRecent },
+                { value: "name", label: msg.settings.plugins.sortName },
+              ]}
+            />
 
             <button
               type="button"
               onClick={() => void loadMarketplace(false)}
-              className="rounded-lg px-3 py-1.5 text-[12px] font-medium"
+              className="macos-pill-btn px-3.5 py-1.5 text-[12px] font-medium"
               style={{ background: "var(--accent)", color: "var(--accent-text)" }}
             >
-              Search
+              {msg.common.search}
             </button>
           </div>
 
@@ -424,13 +434,13 @@ export function PluginsSection() {
                         </div>
                       </div>
                       <p className="mt-1.5 line-clamp-2 text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                        {pkg.description || "Pi community package"}
+                        {pkg.description || msg.settings.plugins.defaultDesc}
                       </p>
                     </div>
 
                     <div className="mt-3 flex items-center justify-between gap-2 pt-2 text-[11px]" style={{ borderTop: "0.5px solid var(--divider)" }}>
                       <div className="flex items-center gap-2 truncate" style={{ color: "var(--text-tertiary)" }}>
-                        <span>{pkg.author || "community"}</span>
+                        <span>{pkg.author || msg.settings.plugins.communityAuthor}</span>
                         <span>·</span>
                         <span>{pkg.downloadsLabel || `${pkg.downloads.toLocaleString()}/mo`}</span>
                         {pkg.dateLabel && (

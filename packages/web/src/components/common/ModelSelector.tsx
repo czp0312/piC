@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Cpu, Search } from "lucide-react";
 import type { PiModel } from "@pic/protocol";
+import { useAppStore } from "../../stores/appStore.js";
 
 export interface ModelSpecialOption {
   value: string;
@@ -24,7 +25,7 @@ export function ModelSelector({
   onChange,
   models,
   specialOptions = [],
-  placeholder = "Select model",
+  placeholder,
   align = "right",
   widthClass = "w-64",
 }: {
@@ -36,6 +37,7 @@ export function ModelSelector({
   align?: "left" | "right";
   widthClass?: string;
 }) {
+  const msg = useAppStore((s) => s.messages);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -47,7 +49,7 @@ export function ModelSelector({
         setOpen(false);
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
         setOpen(false);
       }
@@ -82,11 +84,12 @@ export function ModelSelector({
   }, [filtered]);
 
   const activeSpecial = specialOptions.find((opt) => opt.value === value);
+  const resolvedPlaceholder = placeholder ?? msg.common.selectModel;
   const displayLabel = activeSpecial
     ? activeSpecial.label
     : value
       ? findModelDisplay(value, models)
-      : placeholder;
+      : resolvedPlaceholder;
 
   return (
     <div ref={containerRef} className={`relative ${widthClass}`}>
@@ -107,12 +110,16 @@ export function ModelSelector({
           />
           <span className="truncate font-medium">{displayLabel}</span>
         </span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 opacity-60 transition-transform duration-150 ${
+            open ? "rotate-180" : ""
+          }`}
+        />
       </button>
 
       {open && (
         <div
-          className={`macos-glass absolute top-10 z-40 flex max-h-80 w-80 flex-col overflow-hidden rounded-2xl ${
+          className={`macos-glass pic-popover-enter absolute top-10 z-40 flex max-h-80 w-80 flex-col overflow-hidden rounded-2xl ${
             align === "right" ? "right-0" : "left-0"
           }`}
           style={{
@@ -131,7 +138,7 @@ export function ModelSelector({
                 autoFocus
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter models..."
+                placeholder={msg.common.filterModels}
                 className="w-full bg-transparent text-[12px] outline-none"
                 style={{ color: "var(--text-primary)" }}
               />
@@ -174,7 +181,7 @@ export function ModelSelector({
 
             {grouped.length === 0 ? (
               <div className="p-3 text-center text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-                {models.length === 0 ? "No models loaded yet" : "No matching models"}
+                {models.length === 0 ? msg.common.noModels : msg.common.noMatches}
               </div>
             ) : (
               grouped.map(([provider, list]) => (
@@ -206,7 +213,7 @@ export function ModelSelector({
                         <span className="flex shrink-0 items-center gap-1.5 text-[10px] tabular-nums opacity-70">
                           {m.input?.includes("image") && (
                             <span className="rounded px-1 py-0.5" style={{ background: "var(--pi-blue-tint)", color: "var(--pi-blue-strong)" }}>
-                              img
+                              {msg.common.imageBadge}
                             </span>
                           )}
                           {m.contextWindow ? `${Math.round(m.contextWindow / 1000)}k` : ""}

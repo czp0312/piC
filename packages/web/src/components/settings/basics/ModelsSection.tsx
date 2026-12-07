@@ -7,9 +7,11 @@ import type {
   PiModelsConfig,
   ThinkingLevel,
 } from "@pic/protocol";
+import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, SettingsRow } from "../../common/BrandMark.js";
 import { ModelSelector } from "../../common/ModelSelector.js";
+import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 export function ModelsSection() {
   const msg = useAppStore((s) => s.messages);
@@ -81,7 +83,7 @@ export function ModelsSection() {
   function handleAddCustomProvider() {
     const id = newProvId.trim();
     if (!id || !newBaseUrl.trim()) {
-      setProviderError("Provider ID and Base URL are required.");
+      setProviderError(msg.settings.models.providerRequired);
       return;
     }
     setProviderError("");
@@ -177,45 +179,35 @@ export function ModelsSection() {
         </SettingsRow>
 
         <SettingsRow label={msg.settings.models.defaultThinking}>
-          <select
+          <SelectDropdown<ThinkingLevel>
             value={piSettings.defaultThinkingLevel ?? "medium"}
-            onChange={(e) =>
-              void updatePiSettings({ defaultThinkingLevel: e.target.value as ThinkingLevel })
-            }
-            className="rounded-xl px-3 py-1.5 text-[13px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
-            }}
-          >
-            {["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((l) => (
-              <option key={l} value={l}>
-                {l}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => void updatePiSettings({ defaultThinkingLevel: v })}
+            align="right"
+            className="w-40"
+            options={[
+              { value: "off", label: msg.common.thinkingLevels.off },
+              { value: "minimal", label: msg.common.thinkingLevels.minimal },
+              { value: "low", label: msg.common.thinkingLevels.low },
+              { value: "medium", label: msg.common.thinkingLevels.medium },
+              { value: "high", label: msg.common.thinkingLevels.high },
+              { value: "xhigh", label: msg.common.thinkingLevels.xhigh },
+              { value: "max", label: msg.common.thinkingLevels.max },
+            ]}
+          />
         </SettingsRow>
 
         <SettingsRow label={msg.settings.models.cacheWarming}>
-          <select
+          <SelectDropdown<"idle" | "streaming" | "off">
             value={piSettings.cacheWarming ?? "idle"}
-            onChange={(e) =>
-              void updatePiSettings({
-                cacheWarming: e.target.value as "off" | "streaming" | "idle",
-              })
-            }
-            className="rounded-xl px-3 py-1.5 text-[13px] outline-none"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              color: "var(--text-primary)",
-            }}
-          >
-            <option value="idle">idle</option>
-            <option value="streaming">streaming</option>
-            <option value="off">off</option>
-          </select>
+            onChange={(v) => void updatePiSettings({ cacheWarming: v })}
+            align="right"
+            className="w-40"
+            options={[
+              { value: "idle", label: msg.settings.models.cacheIdle },
+              { value: "streaming", label: msg.settings.models.cacheStreaming },
+              { value: "off", label: msg.settings.models.cacheOff },
+            ]}
+          />
         </SettingsRow>
 
         <div className="pt-2">
@@ -431,7 +423,10 @@ export function ModelsSection() {
                   <button
                     type="button"
                     onClick={async () => {
-                      pushToast(`Opening OAuth login for ${p.name}...`, "info");
+                      pushToast(
+                        formatMsg(msg.settings.models.oauthOpening, { name: p.name }),
+                        "info",
+                      );
                       await rpc("models.loginOAuth", { providerId: p.id }, 120_000);
                       await loadData();
                     }}
@@ -507,21 +502,17 @@ export function ModelsSection() {
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
                   {msg.settings.models.apiFormat}
                 </label>
-                <select
+                <SelectDropdown
                   value={newApi}
-                  onChange={(e) => setNewApi(e.target.value)}
-                  className="w-full rounded-xl px-3 py-1.5 outline-none"
-                  style={{
-                    background: "var(--bg-input)",
-                    border: "1px solid var(--border-2)",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  <option value="openai-completions">openai-completions</option>
-                  <option value="openai-responses">openai-responses</option>
-                  <option value="anthropic-messages">anthropic-messages</option>
-                  <option value="google-generative-ai">google-generative-ai</option>
-                </select>
+                  onChange={setNewApi}
+                  className="w-full"
+                  options={[
+                    { value: "openai-completions", label: "openai-completions" },
+                    { value: "openai-responses", label: "openai-responses" },
+                    { value: "anthropic-messages", label: "anthropic-messages" },
+                    { value: "google-generative-ai", label: "google-generative-ai" },
+                  ]}
+                />
               </div>
               <div className="sm:col-span-2">
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>

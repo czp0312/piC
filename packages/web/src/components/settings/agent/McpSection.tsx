@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { LogIn, LogOut, Plus, RefreshCw, Server, Trash2, Upload } from "lucide-react";
 import type { McpServerConfig } from "@pic/protocol";
+import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, ToggleSwitch } from "../../common/BrandMark.js";
+import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 interface RuntimeMcpServer {
   name: string;
@@ -24,7 +26,6 @@ export function McpSection() {
   const [runtimeMap, setRuntimeMap] = useState<Record<string, RuntimeMcpServer>>({});
   const [loadingRuntime, setLoadingRuntime] = useState(false);
 
-  // Clean collapsible Add Server & JSON Import panels
   const [showAddForm, setShowAddForm] = useState(false);
   const [showImportForm, setShowImportForm] = useState(false);
   const [importDraft, setImportDraft] = useState('{\n  "mcpServers": {\n    \n  }\n}');
@@ -89,15 +90,15 @@ export function McpSection() {
     }
     const clean = name.trim();
     if (!clean) {
-      setFormError("Please enter a server name (e.g. github).");
+      setFormError(msg.settings.mcp.errName);
       return;
     }
     if (mode === "stdio" && !command.trim()) {
-      setFormError("Please enter the command to run (e.g. npx).");
+      setFormError(msg.settings.mcp.errCommand);
       return;
     }
     if (mode === "http" && !url.trim()) {
-      setFormError("Please enter a valid Streamable HTTP URL.");
+      setFormError(msg.settings.mcp.errUrl);
       return;
     }
     setFormError("");
@@ -128,9 +129,16 @@ export function McpSection() {
       setShowImportForm(false);
       setFormError("");
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Invalid JSON");
+      setFormError(err instanceof Error ? err.message : msg.settings.mcp.errJson);
     }
   }
+
+  const exposureOptions = [
+    { value: "codemode" as const, label: "codemode" },
+    { value: "deferred" as const, label: "deferred" },
+    { value: "direct" as const, label: "direct" },
+    { value: "hidden" as const, label: "hidden" },
+  ];
 
   return (
     <div className="space-y-4">
@@ -138,19 +146,17 @@ export function McpSection() {
         title={msg.settings.sections.mcp}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <SelectDropdown<"user" | "project">
               value={scope}
-              onChange={(e) => setScope(e.target.value as "user" | "project")}
-              className="rounded-xl px-2.5 py-1 text-[12px] outline-none"
-              style={{
-                background: "var(--bg-input)",
-                border: "1px solid var(--border-2)",
-                color: "var(--text-primary)",
-              }}
-            >
-              <option value="user">{msg.common.userScope}</option>
-              <option value="project">{msg.common.projectScope}</option>
-            </select>
+              onChange={setScope}
+              size="sm"
+              align="right"
+              className="w-40"
+              options={[
+                { value: "user", label: msg.common.userScope },
+                { value: "project", label: msg.common.projectScope },
+              ]}
+            />
             <button
               type="button"
               onClick={() => {
@@ -162,7 +168,7 @@ export function McpSection() {
               style={{ border: "1px solid var(--border-2)" }}
             >
               <Upload className="h-3.5 w-3.5" />
-              <span>Import JSON</span>
+              <span>{msg.common.importJson}</span>
             </button>
             <button
               type="button"
@@ -171,7 +177,7 @@ export function McpSection() {
               style={{ border: "1px solid var(--border-2)" }}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingRuntime ? "animate-spin" : ""}`} />
-              <span>Probe</span>
+              <span>{msg.common.probe}</span>
             </button>
             <button
               type="button"
@@ -184,12 +190,11 @@ export function McpSection() {
               style={{ background: "var(--accent)", color: "var(--accent-text)" }}
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Add Server</span>
+              <span>{msg.settings.mcp.addServer}</span>
             </button>
           </div>
         }
       >
-        {/* Collapsible Add Server Card */}
         {showAddForm && (
           <div
             className="mb-4 space-y-3 rounded-2xl p-4 text-[12px]"
@@ -198,12 +203,12 @@ export function McpSection() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Server Name
+                  {msg.settings.mcp.serverName}
                 </label>
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. github"
+                  placeholder={msg.settings.mcp.serverNamePlaceholder}
                   className="w-full rounded-xl px-3 py-2 outline-none"
                   style={{
                     background: "var(--bg-input)",
@@ -215,7 +220,7 @@ export function McpSection() {
 
               <div>
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Transport
+                  {msg.settings.mcp.transport}
                 </label>
                 <div
                   className="grid grid-cols-2 gap-1 rounded-full p-0.5"
@@ -240,25 +245,14 @@ export function McpSection() {
 
               <div>
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Tool Exposure
+                  {msg.settings.mcp.toolExposure}
                 </label>
-                <select
+                <SelectDropdown<"codemode" | "deferred" | "direct" | "hidden">
                   value={exposure}
-                  onChange={(e) =>
-                    setExposure(e.target.value as "codemode" | "deferred" | "direct" | "hidden")
-                  }
-                  className="h-9 w-full rounded-xl px-3 outline-none"
-                  style={{
-                    background: "var(--bg-input)",
-                    border: "1px solid var(--border-2)",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  <option value="codemode">codemode</option>
-                  <option value="deferred">deferred</option>
-                  <option value="direct">direct</option>
-                  <option value="hidden">hidden</option>
-                </select>
+                  onChange={setExposure}
+                  className="w-full"
+                  options={exposureOptions}
+                />
               </div>
             </div>
 
@@ -266,7 +260,7 @@ export function McpSection() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                    Command
+                    {msg.settings.mcp.command}
                   </label>
                   <input
                     value={command}
@@ -282,7 +276,7 @@ export function McpSection() {
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                    Arguments
+                    {msg.settings.mcp.args}
                   </label>
                   <input
                     value={args}
@@ -300,7 +294,7 @@ export function McpSection() {
             ) : (
               <div>
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Streamable HTTP URL
+                  {msg.settings.mcp.httpUrl}
                 </label>
                 <input
                   value={url}
@@ -343,14 +337,13 @@ export function McpSection() {
           </div>
         )}
 
-        {/* Inline JSON Import Card */}
         {showImportForm && (
           <div
             className="mb-4 space-y-2.5 rounded-2xl p-4 text-[12px]"
             style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-2)" }}
           >
             <div className="font-medium" style={{ color: "var(--text-secondary)" }}>
-              Paste JSON (`{`{"mcpServers": {...}}`}` or `{`{...}`}`)
+              {msg.settings.mcp.pasteJson}
             </div>
             <textarea
               rows={5}
@@ -383,17 +376,16 @@ export function McpSection() {
                 className="macos-pill-btn px-4 py-1.5 font-medium"
                 style={{ background: "var(--accent)", color: "var(--accent-text)" }}
               >
-                Import
+                {msg.common.import}
               </button>
             </div>
           </div>
         )}
 
-        {/* List */}
         <div className="space-y-2">
           {Object.entries(servers).length === 0 ? (
             <div className="py-4 text-center text-[12px]" style={{ color: "var(--text-tertiary)" }}>
-              No MCP servers configured in this scope.
+              {msg.settings.mcp.empty}
             </div>
           ) : (
             Object.entries(servers).map(([srvName, cfg]) => {
@@ -422,41 +414,39 @@ export function McpSection() {
                                 : "var(--text-secondary)",
                           }}
                         >
-                          {rt.state} ({rt.tools?.length ?? 0} tools)
+                          {rt.state === "connected" ? msg.settings.mcp.connected : rt.state} (
+                          {formatMsg(msg.settings.mcp.toolsCount, {
+                            count: rt.tools?.length ?? 0,
+                          })}
+                          )
                         </span>
                       )}
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <select
-                        value={cfg.exposure ?? "codemode"}
-                        onChange={(e) => {
+                      <SelectDropdown<"codemode" | "deferred" | "direct" | "hidden">
+                        value={(cfg.exposure ?? "codemode") as "codemode" | "deferred" | "direct" | "hidden"}
+                        onChange={(v) => {
                           const next = {
                             ...servers,
                             [srvName]: {
                               ...cfg,
-                              exposure: e.target.value as McpServerConfig["exposure"],
+                              exposure: v,
                             },
                           };
                           void saveServers(next);
                         }}
-                        className="rounded-xl px-2.5 py-1 text-[11px] outline-none"
-                        style={{
-                          background: "var(--bg-overlay)",
-                          border: "0.5px solid var(--border-2)",
-                        }}
-                      >
-                        <option value="codemode">codemode</option>
-                        <option value="deferred">deferred</option>
-                        <option value="direct">direct</option>
-                        <option value="hidden">hidden</option>
-                      </select>
+                        size="sm"
+                        align="right"
+                        className="w-28"
+                        options={exposureOptions}
+                      />
 
                       {cfg.url && (
                         <>
                           <button
                             type="button"
-                            title="OAuth Login"
+                            title={msg.settings.mcp.oauthLogin}
                             onClick={async () => {
                               await rpc("mcp.auth", {
                                 action: "login",
@@ -472,7 +462,7 @@ export function McpSection() {
                           </button>
                           <button
                             type="button"
-                            title="OAuth Logout"
+                            title={msg.settings.mcp.oauthLogout}
                             onClick={async () => {
                               await rpc("mcp.auth", {
                                 action: "logout",

@@ -3,6 +3,7 @@ import { Plus, Save, Trash2 } from "lucide-react";
 import type { MemoryEntry } from "@pic/protocol";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, SettingsRow, ToggleSwitch } from "../../common/BrandMark.js";
+import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 export function MemorySection() {
   const msg = useAppStore((s) => s.messages);
@@ -46,7 +47,7 @@ export function MemorySection() {
   return (
     <div className="space-y-4">
       <SettingsCard title={msg.settings.sections.memory}>
-        <SettingsRow label="Enable Persistent Memory Context">
+        <SettingsRow label={msg.settings.memory.enablePersistent}>
           <ToggleSwitch
             checked={appSettings.memoryEnabled}
             onChange={(v) => void updateAppSettings({ memoryEnabled: v })}
@@ -55,7 +56,7 @@ export function MemorySection() {
       </SettingsCard>
 
       <SettingsCard
-        title="Memory & Context Markdown Files"
+        title={msg.settings.memory.docsTitle}
         actions={
           <button
             type="button"
@@ -64,11 +65,11 @@ export function MemorySection() {
               setDraftTitle("");
               setDraftContent("");
             }}
-            className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium"
+            className="macos-pill-btn flex items-center gap-1 px-3 py-1 text-[12px] font-medium"
             style={{ background: "var(--accent)", color: "var(--accent-text)" }}
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>New Memory</span>
+            <span>{msg.settings.memory.newMemory}</span>
           </button>
         }
       >
@@ -83,7 +84,7 @@ export function MemorySection() {
                   setDraftContent(e.content);
                   setDraftScope(e.scope);
                 }}
-                className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[12px] hover:bg-[var(--hover-bg)]"
+                className="flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-[12px] hover:bg-[var(--hover-bg)]"
                 style={{
                   background: selected?.id === e.id ? "var(--accent-tint)" : undefined,
                 }}
@@ -91,7 +92,7 @@ export function MemorySection() {
                 <div className="min-w-0">
                   <div className="truncate font-medium">{e.title}</div>
                   <div className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                    {e.scope}
+                    {e.scope === "project" ? msg.common.projectShort : msg.common.userShort}
                   </div>
                 </div>
                 <button
@@ -102,7 +103,7 @@ export function MemorySection() {
                     if (selected?.id === e.id) setSelected(null);
                     await loadMemories();
                   }}
-                  className="rounded p-1 opacity-60 hover:opacity-100"
+                  className="rounded-full p-1 opacity-60 hover:opacity-100"
                   style={{ color: "var(--status-error)" }}
                 >
                   <Trash2 className="h-3 w-3" />
@@ -117,34 +118,32 @@ export function MemorySection() {
                 <input
                   value={draftTitle}
                   onChange={(e) => setDraftTitle(e.target.value)}
-                  placeholder="Memory title (e.g. architecture-notes)"
-                  className="flex-1 rounded-lg px-3 py-1.5 text-[12px] outline-none"
+                  placeholder={msg.settings.memory.titlePlaceholder}
+                  className="flex-1 rounded-xl px-3 py-1.5 text-[12px] outline-none"
                   style={{
                     background: "var(--bg-input)",
                     border: "1px solid var(--border-2)",
                     color: "var(--text-primary)",
                   }}
                 />
-                <select
+                <SelectDropdown<"user" | "project">
                   value={draftScope}
-                  onChange={(e) => setDraftScope(e.target.value as "user" | "project")}
-                  className="rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
-                  style={{
-                    background: "var(--bg-input)",
-                    border: "1px solid var(--border-2)",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  <option value="user">User</option>
-                  <option value="project">Project</option>
-                </select>
+                  onChange={setDraftScope}
+                  size="md"
+                  align="right"
+                  className="w-36"
+                  options={[
+                    { value: "user", label: msg.common.userShort },
+                    { value: "project", label: msg.common.projectShort },
+                  ]}
+                />
               </div>
             )}
             <textarea
               rows={10}
               value={draftContent}
               onChange={(e) => setDraftContent(e.target.value)}
-              placeholder="Write persistent project/user memory..."
+              placeholder={msg.settings.memory.contentPlaceholder}
               className="w-full rounded-xl p-3 font-mono text-[12px] outline-none"
               style={{
                 background: "var(--bg-input)",
@@ -156,7 +155,7 @@ export function MemorySection() {
               <button
                 type="button"
                 onClick={() => void handleSave()}
-                className="flex items-center gap-1 rounded-lg px-3.5 py-1.5 text-[12px] font-medium"
+                className="macos-pill-btn flex items-center gap-1 px-3.5 py-1.5 text-[12px] font-medium"
                 style={{ background: "var(--accent)", color: "var(--accent-text)" }}
               >
                 <Save className="h-3.5 w-3.5" />
