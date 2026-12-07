@@ -50,7 +50,7 @@ export const MobileAccessSettingsSchema = z.object({
 export type MobileAccessSettings = z.infer<typeof MobileAccessSettingsSchema>;
 
 export const AboutLinksSettingsSchema = z.object({
-  githubUrl: z.string().default("https://github.com/earendil-works/pi"),
+  githubUrl: z.string().default("https://github.com/czp0312/piC"),
   docsUrl: z.string().default("https://pi.dev"),
   communityLinks: z
     .array(
@@ -61,6 +61,7 @@ export const AboutLinksSettingsSchema = z.object({
       }),
     )
     .default([
+      { label: "piC GitHub Repository", url: "https://github.com/czp0312/piC", kind: "github" },
       { label: "Pi Community & Packages", url: "https://pi.dev/packages", kind: "web" },
       { label: "Pi GitHub Discussions", url: "https://github.com/earendil-works/pi", kind: "github" },
     ]),

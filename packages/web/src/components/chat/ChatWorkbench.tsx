@@ -1,0 +1,544 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  ChevronDown,
+  ChevronUp,
+  FolderTree,
+  GitBranch,
+  Pencil,
+  Server,
+  Terminal,
+} from "lucide-react";
+import type { ChatMessage, ContentBlock, ExtensionUiRequest } from "@pic/protocol";
+import { formatMsg } from "../../i18n/index.js";
+import { useAppStore, type LiveToolExecution, type SidePaneTab } from "../../stores/appStore.js";
+import { BrandStarburst } from "../common/BrandMark.js";
+import { Composer } from "./Composer.js";
+import { MarkdownBlock } from "./MarkdownBlock.js";
+import { ProcessColumn, type ProcessStep } from "./ProcessColumn.js";
+
+function extractText(content: string | ContentBlock[]): string {
+  if (typeof content === "string") return content;
+  return content
+    .filter((b): b is { type: "text"; text: string } => b.type === "text")
+    .map((b) => b.text)
+    .join("\n");
+}
+
+function UserBubble({ text }: { text: string }) {
+  const msg = useAppStore((s) => s.messages);
+  const [expanded, setExpanded] = useState(false);
+  const isLong = text.length > 600 || text.split("\n").length > 10;
+
+  return (
+    <div className="flex justify-end">
+      <div
+        className="relative max-w-[85%] rounded-2xl px-4 py-2.5 text-[14px] leading-relaxed"
+        style={{
+          background: "var(--bg-bubble)",
+          color: "var(--text-primary)",
+        }}
+      >
+        <div
+          className={`whitespace-pre-wrap break-words ${isLong && !expanded ? "max-h-[260px] overflow-hidden" : ""}`}
+        >
+          {text}
+        </div>
+        {isLong && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="mt-1.5 flex items-center gap-1 text-[11px] font-medium"
+            style={{ color: "var(--accent)" }}
+          >
+            {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            <span>{expanded ? msg.chat.collapseMessage : msg.chat.expandMessage}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AssistantMessageView({
+  message,
+  toolResultsByCallId,
+  liveTools,
+}: {
+  message: ChatMessage;
+  toolResultsByCallId: Map<string, ChatMessage>;
+  liveTools: Record<string, LiveToolExecution>;
+}) {
+  const msg = useAppStore((s) => s.messages);
+  const blocks: ContentBlock[] =
+    typeof message.content === "string"
+      ? [{ type: "text", text: message.content }]
+      : message.content;
+
+  const processSteps: ProcessStep[] = [];
+  const textParts: string[] = [];
+
+  blocks.forEach((b, idx) => {
+    if (b.type === "thinking" && b.thinking.trim()) {
+      processSteps.push({
+        id: `think-${message.id}-${idx}`,
+        kind: "thinking",
+        title: msg.chat.thinking,
+        status: "done",
+        outputText: b.thinking,
+      });
+    } else if (b.type === "toolCall") {
+      const live = liveTools[b.id];
+      const resultMsg = toolResultsByCallId.get(b.id);
+      const output =
+        live?.output || (resultMsg ? extractText(resultMsg.content) : "");
+      const status: ProcessStep["status"] = live
+        ? live.status
+        : resultMsg?.isError
+          ? "error"
+          : resultMsg
+            ? "done"
+            : "done";
+      const subtitle =
+        typeof b.arguments?.path === "string"
+          ? b.arguments.path
+          : typeof b.arguments?.command === "string"
+            ? b.arguments.command
+            : undefined;
+      processSteps.push({
+        id: b.id,
+        kind: "tool",
+        title: b.name,
+        subtitle,
+        status,
+        durationMs: live?.durationMs ?? resultMsg?.durationMs,
+        argsText:
+          b.arguments && Object.keys(b.arguments).length > 0
+            ? JSON.stringify(b.arguments, null, 2)
+            : undefined,
+        outputText: output || undefined,
+      });
+    } else if (b.type === "text" && b.text) {
+      textParts.push(b.text);
+    }
+  });
+
+  return (
+    <div className="space-y-2">
+      {processSteps.length > 0 && (
+        <ProcessColumn
+          steps={processSteps}
+          summaryLabel={formatMsg(msg.chat.thoughtProcess, { count: processSteps.length })}
+        />
+      )}
+      {textParts.length > 0 && <MarkdownBlock content={textParts.join("\n\n")} />}
+    </div>
+  );
+}
+
+function ExtensionDialogCard({
+  sessionId,
+  dialog,
+}: {
+  sessionId: string;
+  dialog: ExtensionUiRequest;
+}) {
+  const msg = useAppStore((s) => s.messages);
+  const respond = useAppStore((s) => s.respondExtensionDialog);
+  const [inputVal, setInputVal] = useState(dialog.prefill ?? "");
+
+  return (
+    <div
+      className="mx-auto mb-3 w-full max-w-3xl px-4"
+    >
+      <div
+        className="rounded-xl p-4"
+        style={{
+          background: "var(--bg-overlay)",
+          border: "1px solid var(--accent)",
+          boxShadow: "var(--shadow-card)",
+        }}
+      >
+        <div className="text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>
+          {dialog.title || "Pi Extension Request"}
+        </div>
+        {dialog.message && (
+          <p className="mt-1 text-[12px]" style={{ color: "var(--text-secondary)" }}>
+            {dialog.message}
+          </p>
+        )}
+
+        {dialog.method === "select" && dialog.options && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {dialog.options.map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => void respond(sessionId, { id: dialog.id, value: opt })}
+                className="rounded-lg px-3 py-1.5 text-[12px] font-medium hover:opacity-90"
+                style={{
+                  background: "var(--bg-surface-2)",
+                  border: "1px solid var(--border-2)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                {opt}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => void respond(sessionId, { id: dialog.id, cancelled: true })}
+              className="rounded-lg px-3 py-1.5 text-[12px]"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              {msg.chat.dialogCancel}
+            </button>
+          </div>
+        )}
+
+        {dialog.method === "confirm" && (
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => void respond(sessionId, { id: dialog.id, confirmed: false })}
+              className="rounded-lg px-3 py-1.5 text-[12px]"
+              style={{ background: "var(--bg-surface-2)", color: "var(--text-secondary)" }}
+            >
+              {msg.chat.dialogCancel}
+            </button>
+            <button
+              type="button"
+              onClick={() => void respond(sessionId, { id: dialog.id, confirmed: true })}
+              className="rounded-lg px-3.5 py-1.5 text-[12px] font-medium"
+              style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+            >
+              {msg.chat.dialogConfirm}
+            </button>
+          </div>
+        )}
+
+        {(dialog.method === "input" || dialog.method === "editor") && (
+          <div className="mt-3 space-y-2">
+            {dialog.method === "editor" ? (
+              <textarea
+                rows={4}
+                value={inputVal}
+                onChange={(e) => setInputVal(e.target.value)}
+                className="w-full rounded-lg p-2.5 font-mono text-[12px] outline-none"
+                style={{
+                  background: "var(--bg-input)",
+                  border: "1px solid var(--border-2)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            ) : (
+              <input
+                value={inputVal}
+                onChange={(e) => setInputVal(e.target.value)}
+                placeholder={dialog.placeholder}
+                className="w-full rounded-lg px-3 py-2 text-[13px] outline-none"
+                style={{
+                  background: "var(--bg-input)",
+                  border: "1px solid var(--border-2)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => void respond(sessionId, { id: dialog.id, cancelled: true })}
+                className="rounded-lg px-3 py-1.5 text-[12px]"
+                style={{ background: "var(--bg-surface-2)", color: "var(--text-secondary)" }}
+              >
+                {msg.chat.dialogCancel}
+              </button>
+              <button
+                type="button"
+                onClick={() => void respond(sessionId, { id: dialog.id, value: inputVal })}
+                className="rounded-lg px-3.5 py-1.5 text-[12px] font-medium"
+                style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+              >
+                {msg.chat.dialogSubmit}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ChatWorkbench() {
+  const msg = useAppStore((s) => s.messages);
+  const workspaces = useAppStore((s) => s.workspaces);
+  const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const activeSessionId = useAppStore((s) => s.activeSessionId);
+  const bucket = useAppStore((s) => (s.activeSessionId ? s.openSessions[s.activeSessionId] : undefined));
+  const homeLayout = useAppStore((s) => s.appSettings.homeLayout);
+  const sidePaneOpen = useAppStore((s) => s.sidePaneOpen);
+  const sidePaneTab = useAppStore((s) => s.sidePaneTab);
+  const setSidePaneOpen = useAppStore((s) => s.setSidePaneOpen);
+  const renameActiveSession = useAppStore((s) => s.renameActiveSession);
+  const sendPrompt = useAppStore((s) => s.sendPrompt);
+
+  const [renaming, setRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const activeWorkspace = workspaces.find((w) => w.id === (bucket?.workspaceId ?? activeWorkspaceId));
+
+  const toolResultsByCallId = useMemo(() => {
+    const map = new Map<string, ChatMessage>();
+    if (!bucket) return map;
+    for (const m of bucket.messages) {
+      if (m.role === "toolResult" && m.toolCallId) {
+        map.set(m.toolCallId, m);
+      }
+    }
+    return map;
+  }, [bucket?.messages]);
+
+  const visibleMessages = useMemo(() => {
+    if (!bucket) return [];
+    const list = bucket.messages.filter((m) => m.role !== "toolResult");
+    if (bucket.streamingMessage) {
+      list.push(bucket.streamingMessage);
+    }
+    return list;
+  }, [bucket?.messages, bucket?.streamingMessage]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [visibleMessages.length, bucket?.streamingMessage?.content]);
+
+  const toggleSideTab = (tab: SidePaneTab) => {
+    if (sidePaneOpen && sidePaneTab === tab) {
+      setSidePaneOpen(false);
+    } else {
+      setSidePaneOpen(true, tab);
+    }
+  };
+
+  const sessionTitle =
+    bucket?.state.sessionName ||
+    (bucket?.messages.find((m) => m.role === "user")
+      ? extractText(bucket.messages.find((m) => m.role === "user")!.content).slice(0, 48)
+      : msg.sidebar.newSession);
+
+  const isEmpty = !activeSessionId || visibleMessages.length === 0;
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col overflow-hidden" style={{ background: "var(--bg-canvas)" }}>
+      {/* 40px Header Band */}
+      <header className="hairline-b flex h-10 shrink-0 items-center justify-between gap-3 px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {renaming && activeSessionId ? (
+            <input
+              autoFocus
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onBlur={() => {
+                setRenaming(false);
+                if (nameDraft.trim()) void renameActiveSession(nameDraft.trim());
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  setRenaming(false);
+                  if (nameDraft.trim()) void renameActiveSession(nameDraft.trim());
+                } else if (e.key === "Escape") {
+                  setRenaming(false);
+                }
+              }}
+              className="rounded px-2 py-0.5 text-[13px] font-medium outline-none"
+              style={{
+                background: "var(--bg-input)",
+                border: "1px solid var(--border-2)",
+                color: "var(--text-primary)",
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              disabled={!activeSessionId}
+              onClick={() => {
+                setNameDraft(sessionTitle);
+                setRenaming(true);
+              }}
+              className="group flex min-w-0 items-center gap-1.5 text-[13px] font-medium"
+              style={{ color: "var(--text-primary)" }}
+            >
+              <span className="truncate">{activeSessionId ? sessionTitle : msg.app.name}</span>
+              {activeSessionId && (
+                <Pencil className="h-3 w-3 shrink-0 opacity-0 group-hover:opacity-60" />
+              )}
+            </button>
+          )}
+
+          {activeWorkspace && (
+            <span
+              className="hidden items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] sm:inline-flex"
+              style={{
+                background: "var(--bg-surface-2)",
+                border: "0.5px solid var(--border-1)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              {activeWorkspace.hostKind !== "local" && <Server className="h-3 w-3" style={{ color: "var(--accent)" }} />}
+              <span className="max-w-[180px] truncate">{activeWorkspace.name}</span>
+              {activeWorkspace.deviceLabel && (
+                <span style={{ color: "var(--text-tertiary)" }}>· {activeWorkspace.deviceLabel}</span>
+              )}
+            </span>
+          )}
+        </div>
+
+        {/* Right Side Pane Buttons */}
+        <div className="flex shrink-0 items-center gap-1">
+          {(
+            [
+              { id: "git", icon: GitBranch, label: msg.sidepane.git },
+              { id: "files", icon: FolderTree, label: msg.sidepane.files },
+              { id: "context", icon: Activity, label: msg.sidepane.context },
+              { id: "terminal", icon: Terminal, label: msg.sidepane.terminal },
+            ] as const
+          ).map((btn) => {
+            const Icon = btn.icon;
+            const active = sidePaneOpen && sidePaneTab === btn.id;
+            return (
+              <button
+                key={btn.id}
+                type="button"
+                title={btn.label}
+                onClick={() => toggleSideTab(btn.id)}
+                className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
+                style={{
+                  background: active ? "var(--accent-tint)" : undefined,
+                  color: active ? "var(--accent)" : "var(--text-secondary)",
+                }}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">{btn.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      {/* Main Content */}
+      {isEmpty ? (
+        <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-8">
+          <div className="w-full max-w-3xl">
+            <div className={`mb-6 ${homeLayout === "classic" ? "text-center" : "px-4"}`}>
+              <div className={`mb-3 inline-flex items-center gap-2.5 ${homeLayout === "classic" ? "justify-center" : ""}`}>
+                <BrandStarburst size={homeLayout === "classic" ? 36 : 22} />
+                {homeLayout === "studio" && (
+                  <h1 className="text-[20px] font-medium" style={{ color: "var(--text-primary)" }}>
+                    {msg.chat.homeGreetingStudio}
+                  </h1>
+                )}
+              </div>
+              {homeLayout === "classic" && (
+                <h1
+                  className="text-[36px] font-normal tracking-tight"
+                  style={{ fontFamily: "var(--font-prose)", color: "var(--text-primary)" }}
+                >
+                  {msg.chat.homeGreetingClassic}
+                </h1>
+              )}
+              <p className="mt-1 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                {activeWorkspace
+                  ? formatMsg(msg.chat.selectWorkspacePrompt, { name: activeWorkspace.name })
+                  : msg.chat.homeSub}
+              </p>
+            </div>
+
+            <Composer heroMode />
+
+            <div className="mx-auto mt-3 flex max-w-3xl flex-wrap gap-2 px-4">
+              {[
+                msg.chat.quickStarts.review,
+                msg.chat.quickStarts.tests,
+                msg.chat.quickStarts.explain,
+              ].map((promptText) => (
+                <button
+                  key={promptText}
+                  type="button"
+                  onClick={() => void sendPrompt(promptText)}
+                  className="rounded-lg px-3 py-1.5 text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
+                  style={{
+                    background: "var(--bg-surface-1)",
+                    border: "0.5px solid var(--border-2)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  {promptText}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 pt-6 pb-10">
+            <div className="mx-auto flex max-w-3xl flex-col gap-6">
+              {visibleMessages.map((m) => {
+                if (m.role === "user") {
+                  return <UserBubble key={m.id} text={extractText(m.content)} />;
+                }
+                if (m.role === "compactionSummary") {
+                  return (
+                    <div
+                      key={m.id}
+                      className="rounded-xl px-4 py-2.5 text-[12px]"
+                      style={{
+                        background: "var(--bg-surface-2)",
+                        border: "0.5px solid var(--border-1)",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      <strong className="mr-1.5">Compacted Context:</strong>
+                      {m.summary || extractText(m.content)}
+                    </div>
+                  );
+                }
+                return (
+                  <AssistantMessageView
+                    key={m.id}
+                    message={m}
+                    toolResultsByCallId={toolResultsByCallId}
+                    liveTools={bucket?.tools ?? {}}
+                  />
+                );
+              })}
+
+              {bucket?.state.isStreaming && (
+                <div className="flex items-center gap-2.5 py-2 text-[12px]" style={{ color: "var(--text-secondary)" }}>
+                  <div className="flex items-center gap-1">
+                    <span className="pic-dot" />
+                    <span className="pic-dot" />
+                    <span className="pic-dot" />
+                  </div>
+                  <span>{msg.chat.runningTools}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {bucket?.pendingDialogs.map((dialog) => (
+            <ExtensionDialogCard
+              key={dialog.id}
+              sessionId={bucket.sessionId}
+              dialog={dialog}
+            />
+          ))}
+
+          <Composer />
+        </>
+      )}
+    </div>
+  );
+}

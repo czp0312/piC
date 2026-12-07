@@ -1,0 +1,125 @@
+import { useMemo, useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import hljs from "highlight.js";
+import { Check, Copy } from "lucide-react";
+import { useAppStore } from "../../stores/appStore.js";
+
+function CodeBlock({ language, code }: { language?: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  const showLineNumbers = useAppStore((s) => s.appSettings.showLineNumbers);
+  const wrapLines = useAppStore((s) => s.appSettings.wrapCodeLines);
+
+  const highlighted = useMemo(() => {
+    try {
+      if (language && hljs.getLanguage(language)) {
+        return hljs.highlight(code, { language }).value;
+      }
+      return hljs.highlightAuto(code).value;
+    } catch {
+      return "";
+    }
+  }, [code, language]);
+
+  const lines = useMemo(() => code.replace(/\n$/, "").split("\n"), [code]);
+
+  function handleCopy() {
+    void navigator.clipboard.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
+  return (
+    <div
+      className="my-3 overflow-hidden rounded-xl"
+      style={{
+        background: "var(--bg-code)",
+        border: "1px solid var(--border-1)",
+      }}
+    >
+      <div
+        className="flex items-center justify-between px-3 py-1.5 text-[11px]"
+        style={{
+          background: "var(--bg-surface-2)",
+          borderBottom: "0.5px solid var(--border-1)",
+          color: "var(--text-secondary)",
+        }}
+      >
+        <span className="font-mono uppercase tracking-wider">{language || "code"}</span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--hover-bg)]"
+        >
+          {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+          <span>{copied ? "Copied" : "Copy"}</span>
+        </button>
+      </div>
+      <div className="overflow-x-auto p-3">
+        {showLineNumbers ? (
+          <div className="flex font-mono" style={{ fontSize: "var(--code-font-size)" }}>
+            <div
+              className="mr-3 select-none text-right"
+              style={{ color: "var(--text-caption)", lineHeight: "1.55" }}
+            >
+              {lines.map((_, i) => (
+                <div key={i}>{i + 1}</div>
+              ))}
+            </div>
+            <pre
+              className={`m-0 flex-1 ${wrapLines ? "whitespace-pre-wrap break-all" : "whitespace-pre"}`}
+              style={{ lineHeight: "1.55" }}
+            >
+              {highlighted ? (
+                <code className="hljs" dangerouslySetInnerHTML={{ __html: highlighted }} />
+              ) : (
+                <code>{code}</code>
+              )}
+            </pre>
+          </div>
+        ) : (
+          <pre
+            className={`m-0 font-mono ${wrapLines ? "whitespace-pre-wrap break-all" : "whitespace-pre"}`}
+            style={{ fontSize: "var(--code-font-size)", lineHeight: "1.55" }}
+          >
+            {highlighted ? (
+              <code className="hljs" dangerouslySetInnerHTML={{ __html: highlighted }} />
+            ) : (
+              <code>{code}</code>
+            )}
+          </pre>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function MarkdownBlock({ content }: { content: string }) {
+  return (
+    <div className="claude-prose min-w-0 break-words">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          pre({ children }) {
+            return <>{children}</>;
+          },
+          code({ className, children, ...rest }) {
+            const match = /language-(\S+)/.exec(className || "");
+            const raw = String(children ?? "").replace(/\n$/, "");
+            const isBlock = Boolean(match) || raw.includes("\n");
+            if (isBlock) {
+              return <CodeBlock language={match?.[1]} code={raw} />;
+            }
+            return (
+              <code className={className} {...rest}>
+                {children}
+              </code>
+            );
+          },
+        }}
+      >
+        {content}
+      </Markdown>
+    </div>
+  );
+}

@@ -1,0 +1,243 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: calc(14px * var(--font-scale));
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+.hairline-r {
+  border-right: 0.5px solid var(--border-1);
+}
+
+.hairline-l {
+  border-left: 0.5px solid var(--border-1);
+}
+
+.hairline-b {
+  border-bottom: 0.5px solid var(--border-1);
+}
+
+.hairline-t {
+  border-top: 0.5px solid var(--divider);
+}
+
+.claude-prose {
+  font-family: var(--font-prose);
+  font-size: calc(15px * var(--font-scale));
+  line-height: 1.65;
+  color: var(--text-primary);
+}
+
+.claude-prose h1,
+.claude-prose h2,
+.claude-prose h3,
+.claude-prose h4 {
+  font-family: var(--font-prose);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 1.25em 0 0.5em;
+  line-height: 1.3;
+}
+
+.claude-prose :lang(zh) {
+  letter-spacing: normal;
+}
+
+.claude-prose p {
+  margin: 0.7em 0;
+}
+
+.claude-prose p:first-child {
+  margin-top: 0;
+}
+
+.claude-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.claude-prose a {
+  color: var(--link-color);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.claude-prose code:not(pre code) {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background: var(--hover-bg);
+  border: 1px solid var(--border-1);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+
+.claude-prose blockquote {
+  margin: 0.85em 0;
+  padding: 0.5em 0.9em;
+  border-left: 2px solid var(--border-3);
+  background: var(--hover-bg);
+  border-radius: 0 8px 8px 0;
+  color: var(--text-secondary);
+}
+
+.claude-prose ul,
+.claude-prose ol {
+  margin: 0.6em 0;
+  padding-left: 1.4em;
+}
+
+.claude-prose ul {
+  list-style: disc;
+}
+
+.claude-prose ol {
+  list-style: decimal;
+}
+
+.claude-prose table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 1em 0;
+  border: 0.5px solid var(--border-2);
+  border-radius: 10px;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.claude-prose th {
+  background: var(--bg-table-head);
+  font-weight: 600;
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 0.5px solid var(--border-2);
+}
+
+.claude-prose td {
+  padding: 8px 12px;
+  border-bottom: 0.5px solid var(--divider);
+}
+
+.claude-prose tr:last-child td {
+  border-bottom: none;
+}
+
+/* Highlight.js minimal theme-aware colors */
+.hljs {
+  color: var(--text-primary);
+  background: transparent;
+}
+.hljs-comment,
+.hljs-quote {
+  color: var(--text-tertiary);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal {
+  color: #b45309;
+}
+:root[data-mode="dark"] .hljs-keyword,
+:root[data-mode="dark"] .hljs-selector-tag,
+:root[data-mode="dark"] .hljs-literal {
+  color: #eb9170;
+}
+.hljs-string,
+.hljs-doctag {
+  color: #167a50;
+}
+:root[data-mode="dark"] .hljs-string,
+:root[data-mode="dark"] .hljs-doctag {
+  color: #6ee7b7;
+}
+.hljs-title,
+.hljs-section,
+.hljs-function {
+  color: #184f95;
+}
+:root[data-mode="dark"] .hljs-title,
+:root[data-mode="dark"] .hljs-section,
+:root[data-mode="dark"] .hljs-function {
+  color: #8ab4f8;
+}
+.hljs-number,
+.hljs-attr,
+.hljs-variable {
+  color: #9333ea;
+}
+:root[data-mode="dark"] .hljs-number,
+:root[data-mode="dark"] .hljs-attr,
+:root[data-mode="dark"] .hljs-variable {
+  color: #c4b5fd;
+}
+
+/* Kinetic 3-dot loader */
+@keyframes pic-dot-bounce {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  40% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+.pic-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--accent);
+  animation: pic-dot-bounce 1.2s infinite ease-in-out;
+}
+.pic-dot:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.pic-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+.composer-fade::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 36px;
+  pointer-events: none;
+  background: linear-gradient(to top, var(--bg-canvas), transparent);
+}
