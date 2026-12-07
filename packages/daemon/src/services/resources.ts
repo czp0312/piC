@@ -1,0 +1,505 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type {
+  CommandTemplate,
+  HookRule,
+  MemoryEntry,
+  SkillEntry,
+  SubagentProfile,
+} from "@pic/protocol";
+import type { ConfigStore } from "../config-store.js";
+
+export type PersonalizationFileKind = "AGENTS.md" | "SYSTEM.md" | "APPEND_SYSTEM.md";
+
+function parseSimpleFrontmatter(raw: string): {
+  meta: Record<string, string>;
+  body: string;
+} {
+  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!m) {
+    return { meta: {}, body: raw };
+  }
+  const meta: Record<string, string> = {};
+  for (const line of (m[1] ?? "").split(/\r?\n/)) {
+    const colon = line.indexOf(":");
+    if (colon <= 0) continue;
+    const key = line.slice(0, colon).trim();
+    let val = line.slice(colon + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    meta[key] = val;
+  }
+  return { meta, body: m[2] ?? "" };
+}
+
+function buildFrontmatter(meta: Record<string, string | boolean | undefined>, body: string): string {
+  const lines: string[] = ["---"];
+  for (const [k, v] of Object.entries(meta)) {
+    if (v === undefined || v === "") continue;
+    if (typeof v === "boolean") {
+      lines.push(`${k}: ${v}`);
+    } else {
+      const escaped = String(v).replace(/"/g, '\\"');
+      lines.push(`${k}: "${escaped}"`);
+    }
+  }
+  lines.push("---", "");
+  return lines.join("\n") + body;
+}
+
+export interface DiscoveredExtensionHook {
+  extensionPath: string;
+  extensionName: string;
+  events: string[];
+  managedByPic: boolean;
+}
+
+export class ResourceService {
+  constructor(
+    private readonly agentDir: string,
+    private readonly store: ConfigStore,
+  ) {}
+
+  // --- Personalization ---
+  getPersonalizationFilePath(
+    kind: PersonalizationFileKind,
+    scope: "user" | "project",
+    projectDir?: string,
+  ): string {
+    if (scope === "project") {
+      if (!projectDir) throw new Error("projectDir is required for project scope");
+      if (kind === "AGENTS.md") return path.join(projectDir, "AGENTS.md");
+      return path.join(projectDir, ".pi", kind);
+    }
+    return path.join(this.agentDir, kind);
+  }
+
+  readPersonalization(
+    kind: PersonalizationFileKind,
+    scope: "user" | "project",
+    projectDir?: string,
+  ): { filePath: string; exists: boolean; content: string } {
+    const filePath = this.getPersonalizationFilePath(kind, scope, projectDir);
+    if (!fs.existsSync(filePath)) {
+      return { filePath, exists: false, content: "" };
+    }
+    return { filePath, exists: true, content: fs.readFileSync(filePath, "utf8") };
+  }
+
+  savePersonalization(
+    kind: PersonalizationFileKind,
+    scope: "user" | "project",
+    content: string,
+    projectDir?: string,
+  ): { filePath: string } {
+    const filePath = this.getPersonalizationFilePath(kind, scope, projectDir);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, content, "utf8");
+    return { filePath };
+  }
+
+  // --- Memory ---
+  listMemories(projectDir?: string): MemoryEntry[] {
+    const entries: MemoryEntry[] = [];
+    const scanDir = (dir: string, scope: "user" | "project") => {
+      if (!fs.existsSync(dir)) return;
+      for (const name of fs.readdirSync(dir)) {
+        if (!name.endsWith(".md")) continue;
+        const full = path.join(dir, name);
+        const stat = fs.statSync(full);
+        if (!stat.isFile()) continue;
+        entries.push({
+          id: `${scope}:${name}`,
+          title: name.replace(/\.md$/i, ""),
+          scope,
+          filePath: full,
+          content: fs.readFileSync(full, "utf8"),
+          updatedAt: stat.mtime.toISOString(),
+        });
+      }
+    };
+
+    // Context instruction files & dedicated memory folders
+    for (const fileName of ["AGENTS.md", "AGENTS.override.md", "CLAUDE.md"]) {
+      const userFile = path.join(this.agentDir, fileName);
+      if (fs.existsSync(userFile)) {
+        const stat = fs.statSync(userFile);
+        entries.push({
+          id: `user:${fileName}`,
+          title: fileName,
+          scope: "user",
+          filePath: userFile,
+          content: fs.readFileSync(userFile, "utf8"),
+          updatedAt: stat.mtime.toISOString(),
+        });
+      }
+    }
+    scanDir(path.join(this.agentDir, "memory"), "user");
+
+    if (projectDir) {
+      for (const fileName of ["AGENTS.md", "AGENTS.override.md", "CLAUDE.md"]) {
+        const projFile = path.join(projectDir, fileName);
+        if (fs.existsSync(projFile)) {
+          const stat = fs.statSync(projFile);
+          entries.push({
+            id: `project:${fileName}`,
+            title: fileName,
+            scope: "project",
+            filePath: projFile,
+            content: fs.readFileSync(projFile, "utf8"),
+            updatedAt: stat.mtime.toISOString(),
+          });
+        }
+      }
+      scanDir(path.join(projectDir, ".pi", "memory"), "project");
+    }
+
+    return entries;
+  }
+
+  saveMemory(params: {
+    scope: "user" | "project";
+    title: string;
+    content: string;
+    filePath?: string;
+    projectDir?: string;
+  }): MemoryEntry {
+    let target = params.filePath;
+    if (!target) {
+      const safeName =
+        params.title
+          .trim()
+          .replace(/[^a-zA-Z0-9._-]+/g, "-")
+          .replace(/^-+|-+$/g, "") || "memory";
+      const fileName = safeName.endsWith(".md") ? safeName : `${safeName}.md`;
+      target =
+        params.scope === "project"
+          ? path.join(params.projectDir || process.cwd(), ".pi", "memory", fileName)
+          : path.join(this.agentDir, "memory", fileName);
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, params.content, "utf8");
+    const stat = fs.statSync(target);
+    return {
+      id: `${params.scope}:${path.basename(target)}`,
+      title: path.basename(target).replace(/\.md$/i, ""),
+      scope: params.scope,
+      filePath: target,
+      content: params.content,
+      updatedAt: stat.mtime.toISOString(),
+    };
+  }
+
+  deleteMemory(filePath: string): void {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  }
+
+  // --- Skills ---
+  listSkills(projectDir?: string): SkillEntry[] {
+    const locations: Array<{ dir: string; scope: SkillEntry["scope"] }> = [
+      { dir: path.join(this.agentDir, "skills"), scope: "user" },
+      { dir: path.join(os.homedir(), ".agents", "skills"), scope: "agents" },
+    ];
+    if (projectDir) {
+      locations.push(
+        { dir: path.join(projectDir, ".pi", "skills"), scope: "project" },
+        { dir: path.join(projectDir, ".agents", "skills"), scope: "project" },
+      );
+    }
+
+    const found: SkillEntry[] = [];
+    const seenPaths = new Set<string>();
+
+    const walk = (root: string, scope: SkillEntry["scope"], depth = 0) => {
+      if (depth > 4 || !fs.existsSync(root)) return;
+      const skillFile = path.join(root, "SKILL.md");
+      if (fs.existsSync(skillFile)) {
+        const canonical = path.resolve(skillFile);
+        if (!seenPaths.has(canonical)) {
+          seenPaths.add(canonical);
+          const raw = fs.readFileSync(canonical, "utf8");
+          const { meta, body } = parseSimpleFrontmatter(raw);
+          const name = meta.name || path.basename(root);
+          const description = meta.description || body.split(/\r?\n/).find((l) => l.trim()) || "";
+          found.push({
+            id: `${scope}:${name}:${canonical}`,
+            name,
+            description,
+            scope,
+            filePath: canonical,
+            dirPath: path.dirname(canonical),
+            disableModelInvocation: meta["disable-model-invocation"] === "true",
+            license: meta.license,
+            content: raw,
+          });
+        }
+      }
+      let entries: fs.Dirent[] = [];
+      try {
+        entries = fs.readdirSync(root, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        if (entry.isDirectory() && !entry.name.startsWith(".git") && entry.name !== "node_modules") {
+          walk(path.join(root, entry.name), scope, depth + 1);
+        }
+      }
+    };
+
+    for (const loc of locations) {
+      walk(loc.dir, loc.scope);
+    }
+    return found.toSorted((a, b) => a.name.localeCompare(b.name));
+  }
+
+  saveSkill(params: {
+    name: string;
+    description: string;
+    body: string;
+    scope: "user" | "project";
+    disableModelInvocation?: boolean;
+    license?: string;
+    projectDir?: string;
+  }): SkillEntry {
+    const cleanName = params.name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    if (!cleanName) throw new Error("Invalid skill name");
+
+    const baseDir =
+      params.scope === "project"
+        ? path.join(params.projectDir || process.cwd(), ".pi", "skills", cleanName)
+        : path.join(this.agentDir, "skills", cleanName);
+    fs.mkdirSync(baseDir, { recursive: true });
+    const filePath = path.join(baseDir, "SKILL.md");
+    const content = buildFrontmatter(
+      {
+        name: cleanName,
+        description: params.description.trim(),
+        ...(params.license ? { license: params.license.trim() } : {}),
+        ...(params.disableModelInvocation ? { "disable-model-invocation": true } : {}),
+      },
+      params.body,
+    );
+    fs.writeFileSync(filePath, content, "utf8");
+    return {
+      id: `${params.scope}:${cleanName}:${filePath}`,
+      name: cleanName,
+      description: params.description.trim(),
+      scope: params.scope,
+      filePath,
+      dirPath: baseDir,
+      disableModelInvocation: Boolean(params.disableModelInvocation),
+      license: params.license,
+      content,
+    };
+  }
+
+  deleteSkill(dirPath: string): void {
+    if (fs.existsSync(dirPath)) {
+      fs.rmSync(dirPath, { recursive: true, force: true });
+    }
+  }
+
+  // --- Commands (Prompt Templates) ---
+  listCommands(projectDir?: string): CommandTemplate[] {
+    const results: CommandTemplate[] = [];
+    const scan = (dir: string, scope: "user" | "project") => {
+      if (!fs.existsSync(dir)) return;
+      for (const file of fs.readdirSync(dir)) {
+        if (!file.endsWith(".md")) continue;
+        const full = path.join(dir, file);
+        if (!fs.statSync(full).isFile()) continue;
+        const raw = fs.readFileSync(full, "utf8");
+        const { meta, body } = parseSimpleFrontmatter(raw);
+        const name = path.basename(file, ".md");
+        results.push({
+          id: `${scope}:${name}`,
+          name,
+          description: meta.description || body.split(/\r?\n/).find((l) => l.trim()) || "",
+          argumentHint: meta["argument-hint"],
+          scope,
+          filePath: full,
+          body,
+        });
+      }
+    };
+    scan(path.join(this.agentDir, "prompts"), "user");
+    if (projectDir) {
+      scan(path.join(projectDir, ".pi", "prompts"), "project");
+    }
+    return results.toSorted((a, b) => a.name.localeCompare(b.name));
+  }
+
+  saveCommand(params: {
+    name: string;
+    description: string;
+    argumentHint?: string;
+    body: string;
+    scope: "user" | "project";
+    projectDir?: string;
+  }): CommandTemplate {
+    const cleanName = params.name
+      .trim()
+      .replace(/^\/+/, "")
+      .replace(/[^a-zA-Z0-9_-]+/g, "-");
+    if (!cleanName) throw new Error("Invalid command name");
+
+    const dir =
+      params.scope === "project"
+        ? path.join(params.projectDir || process.cwd(), ".pi", "prompts")
+        : path.join(this.agentDir, "prompts");
+    fs.mkdirSync(dir, { recursive: true });
+    const filePath = path.join(dir, `${cleanName}.md`);
+    const content = buildFrontmatter(
+      {
+        description: params.description.trim(),
+        "argument-hint": params.argumentHint?.trim(),
+      },
+      params.body,
+    );
+    fs.writeFileSync(filePath, content, "utf8");
+    return {
+      id: `${params.scope}:${cleanName}`,
+      name: cleanName,
+      description: params.description.trim(),
+      argumentHint: params.argumentHint?.trim(),
+      scope: params.scope,
+      filePath,
+      body: params.body,
+    };
+  }
+
+  deleteCommand(filePath: string): void {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  }
+
+  // --- Hooks (Managed Rules + Discovered Extensions) ---
+  getHooksState(projectDir?: string): {
+    rules: HookRule[];
+    discoveredExtensions: DiscoveredExtensionHook[];
+  } {
+    const rules = this.store.getHookRules();
+    const discovered: DiscoveredExtensionHook[] = [];
+    const scanExtensions = (dir: string) => {
+      if (!fs.existsSync(dir)) return;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = entry.isDirectory()
+          ? path.join(dir, entry.name, "index.ts")
+          : path.join(dir, entry.name);
+        if (!fs.existsSync(full) || (!full.endsWith(".ts") && !full.endsWith(".js"))) continue;
+        const src = fs.readFileSync(full, "utf8");
+        const events = [...src.matchAll(/pi\.on\(\s*["']([^"']+)["']/g)].map((m) => m[1]!);
+        discovered.push({
+          extensionPath: full,
+          extensionName: path.basename(entry.name),
+          events: Array.from(new Set(events)),
+          managedByPic: path.basename(full) === "pic-managed-hooks.ts",
+        });
+      }
+    };
+    scanExtensions(path.join(this.agentDir, "extensions"));
+    if (projectDir) {
+      scanExtensions(path.join(projectDir, ".pi", "extensions"));
+    }
+    return { rules, discoveredExtensions: discovered };
+  }
+
+  saveHookRules(rules: HookRule[]): HookRule[] {
+    const saved = this.store.saveHookRules(rules);
+    this.syncManagedHooksExtension(saved);
+    return saved;
+  }
+
+  private syncManagedHooksExtension(rules: HookRule[]): void {
+    const extDir = path.join(this.agentDir, "extensions");
+    const targetFile = path.join(extDir, "pic-managed-hooks.ts");
+    const enabledRules = rules.filter((r) => r.enabled);
+    if (enabledRules.length === 0) {
+      if (fs.existsSync(targetFile)) {
+        fs.unlinkSync(targetFile);
+      }
+      return;
+    }
+
+    fs.mkdirSync(extDir, { recursive: true });
+    const serialized = JSON.stringify(enabledRules, null, 2);
+    const code = `// Auto-generated by piC Hook Manager. Do not edit manually.
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { exec } from "node:child_process";
+
+interface ManagedRule {
+  id: string;
+  name: string;
+  event: string;
+  matcher: string;
+  action: "confirm" | "block" | "notify" | "shell";
+  payload: string;
+}
+
+const RULES: ManagedRule[] = ${serialized};
+
+function matches(pattern: string, target: string): boolean {
+  if (!pattern || pattern === "*") return true;
+  try {
+    return new RegExp(pattern, "i").test(target);
+  } catch {
+    return target.toLowerCase().includes(pattern.toLowerCase());
+  }
+}
+
+export default function (pi: ExtensionAPI) {
+  const handleEvent = async (ev: string, event: Record<string, unknown>, ctx: { ui: { notify: (msg: string, level: "info" | "warning" | "error") => void; confirm: (title: string, msg: string) => Promise<boolean> } }) => {
+    const toolName = typeof event.toolName === "string" ? event.toolName : "";
+    for (const rule of RULES) {
+      if (rule.event !== ev) continue;
+      if (toolName && !matches(rule.matcher, toolName)) continue;
+
+      if (rule.action === "notify") {
+        ctx.ui.notify(rule.payload || \`Hook triggered: \${rule.name}\`, "info");
+      } else if (rule.action === "block" && ev === "tool_call") {
+        return { block: true, reason: rule.payload || \`Blocked by hook: \${rule.name}\` };
+      } else if (rule.action === "confirm" && ev === "tool_call") {
+        const ok = await ctx.ui.confirm(
+          rule.name,
+          rule.payload || \`Allow \${toolName || "operation"}?\`,
+        );
+        if (!ok) return { block: true, reason: \`Denied by user (\${rule.name})\` };
+      } else if (rule.action === "shell" && rule.payload) {
+        exec(rule.payload, { windowsHide: true });
+      }
+    }
+  };
+
+${Array.from(new Set(enabledRules.map((r) => r.event)))
+  .map(
+    (ev) =>
+      `  pi.on(${JSON.stringify(ev)}, async (event, ctx) => handleEvent(${JSON.stringify(ev)}, event as unknown as Record<string, unknown>, ctx));`,
+  )
+  .join("\n")}
+}
+`;
+    fs.writeFileSync(targetFile, code, "utf8");
+  }
+
+  // --- Subagents ---
+  listSubagents(): SubagentProfile[] {
+    return this.store.getSubagents();
+  }
+
+  saveSubagents(profiles: SubagentProfile[]): SubagentProfile[] {
+    return this.store.saveSubagents(profiles);
+  }
+}

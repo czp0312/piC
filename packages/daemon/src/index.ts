@@ -1,0 +1,115 @@
+import { pathToFileURL } from "node:url";
+import { ConfigStore } from "./config-store.js";
+import { resolveAgentDir } from "./pi/cli-locator.js";
+import { MarketplaceService } from "./pi/marketplace.js";
+import { PiConfigManager } from "./pi/pi-config.js";
+import { PiSessionRuntime } from "./pi/session-runtime.js";
+import { DaemonServer } from "./server/ws-router.js";
+import { CapabilitiesService } from "./services/capabilities.js";
+import { MobilePairingService } from "./services/mobile-pairing.js";
+import { buildRemotePiSpawnSpec, RemoteDevicesService } from "./services/remote-devices.js";
+import { ResourceService } from "./services/resources.js";
+import { StatsService } from "./services/stats.js";
+import { TerminalService } from "./services/terminal.js";
+import { WorkspaceService } from "./services/workspace.js";
+
+export * from "./config-store.js";
+export * from "./pi/cli-locator.js";
+export * from "./pi/jsonl-rpc.js";
+export * from "./pi/marketplace.js";
+export * from "./pi/pi-commands.js";
+export * from "./pi/pi-config.js";
+export * from "./pi/session-runtime.js";
+export * from "./pi/session-scanner.js";
+export * from "./server/ws-router.js";
+export * from "./services/capabilities.js";
+export * from "./services/mobile-pairing.js";
+export * from "./services/remote-devices.js";
+export * from "./services/resources.js";
+export * from "./services/stats.js";
+export * from "./services/terminal.js";
+export * from "./services/workspace.js";
+
+export interface CreateDaemonOptions {
+  dataDir?: string;
+  agentDir?: string;
+  host?: string;
+  port?: number;
+  staticWebDir?: string;
+  version?: string;
+}
+
+export async function startDaemon(options: CreateDaemonOptions = {}): Promise<{
+  server: DaemonServer;
+  host: string;
+  port: number;
+  store: ConfigStore;
+}> {
+  const store = new ConfigStore(options.dataDir);
+  const agentDir = resolveAgentDir(options.agentDir);
+  const piConfig = new PiConfigManager(agentDir);
+  const remoteDevices = new RemoteDevicesService(store);
+  const workspaces = new WorkspaceService(store, remoteDevices);
+  const marketplace = new MarketplaceService(piConfig);
+  const resources = new ResourceService(agentDir, store);
+  const stats = new StatsService(agentDir);
+  const terminal = new TerminalService();
+  const capabilities = new CapabilitiesService(store, piConfig);
+
+  let listeningPort = options.port ?? 6789;
+  const mobilePairing = new MobilePairingService(store, () => listeningPort);
+
+  const runtime = new PiSessionRuntime({
+    agentDir,
+    getPiBinaryPath: () => store.getAppSettings().piBinaryPath,
+    resolveWorkspace: (id) => workspaces.getWorkspace(id),
+    resolveRemoteSpawn: async (deviceId, cwd, piArgs) => {
+      const dev = remoteDevices.getDevice(deviceId);
+      if (!dev) throw new Error(`Remote device not found: ${deviceId}`);
+      return buildRemotePiSpawnSpec(dev, cwd, piArgs);
+    },
+  });
+
+  const server = new DaemonServer({
+    version: options.version ?? "0.1.0",
+    store,
+    piConfig,
+    runtime,
+    marketplace,
+    resources,
+    stats,
+    remoteDevices,
+    workspaces,
+    terminal,
+    capabilities,
+    mobilePairing,
+    staticWebDir: options.staticWebDir,
+  });
+
+  const appSettings = store.getAppSettings();
+  const host =
+    options.host ??
+    process.env.PIC_HOST ??
+    (appSettings.mobileAccess.enabled && appSettings.mobileAccess.listenLan ? "0.0.0.0" : "127.0.0.1");
+  const port = options.port ?? (Number(process.env.PIC_PORT) || 6789);
+
+  const bound = await server.start({ host, port });
+  listeningPort = bound.port;
+  return { server, host: bound.host, port: bound.port, store };
+}
+
+const isEntrypoint =
+  process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
+
+if (isEntrypoint) {
+  startDaemon({
+    staticWebDir: process.env.PIC_STATIC_WEB_DIR,
+  })
+    .then(({ host, port }) => {
+      console.log(`[piC daemon] listening on http://${host}:${port}`);
+    })
+    .catch((err) => {
+      console.error("[piC daemon] failed to start:", err);
+      process.exit(1);
+    });
+}
