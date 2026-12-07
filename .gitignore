@@ -1,0 +1,26 @@
+# Reference repositories (never commit)
+references/
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+release/
+*.tsbuildinfo
+.turbo/
+.vite/
+
+# Runtime & temp state
+.pic-dev/
+coverage/
+*.log
+.env
+.env.local
+.env.*.local
+
+# OS junk
+.DS_Store
+Thumbs.db

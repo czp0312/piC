@@ -1,0 +1,37 @@
+{
+  "name": "pic-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n daemon,web -c cyan,magenta \"pnpm --filter @pic/daemon dev\" \"pnpm --filter @pic/web dev\"",
+    "dev:daemon": "pnpm --filter @pic/daemon dev",
+    "dev:web": "pnpm --filter @pic/web dev",
+    "dev:desktop": "pnpm --filter @pic/desktop dev",
+    "build": "pnpm --filter @pic/protocol build && pnpm --filter @pic/client build && pnpm --filter @pic/daemon build && pnpm --filter @pic/web build && pnpm --filter @pic/desktop build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "oxlint",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "concurrently": "^9.1.2",
+    "oxfmt": "^0.46.0",
+    "oxlint": "^1.61.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "electron"
+    ]
+  }
+}
