@@ -12,7 +12,7 @@ import {
 import type { ChatMessage, ContentBlock, ExtensionUiRequest } from "@pic/protocol";
 import { formatMsg } from "../../i18n/index.js";
 import { useAppStore, type LiveToolExecution, type SidePaneTab } from "../../stores/appStore.js";
-import { BrandStarburst } from "../common/BrandMark.js";
+import { BrandPiLogo } from "../common/BrandMark.js";
 import { Composer } from "./Composer.js";
 import { MarkdownBlock } from "./MarkdownBlock.js";
 import { ProcessColumn, type ProcessStep } from "./ProcessColumn.js";
@@ -33,9 +33,10 @@ function UserBubble({ text }: { text: string }) {
   return (
     <div className="flex justify-end">
       <div
-        className="relative max-w-[85%] rounded-2xl px-4 py-2.5 text-[14px] leading-relaxed"
+        className="relative max-w-[85%] rounded-[20px] rounded-br-[6px] px-4 py-2.5 text-[14px] leading-relaxed"
         style={{
           background: "var(--bg-bubble)",
+          border: "0.5px solid var(--border-1)",
           color: "var(--text-primary)",
         }}
       >
@@ -332,9 +333,9 @@ export function ChatWorkbench() {
   const isEmpty = !activeSessionId || visibleMessages.length === 0;
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-hidden" style={{ background: "var(--bg-canvas)" }}>
-      {/* 40px Header Band */}
-      <header className="hairline-b flex h-10 shrink-0 items-center justify-between gap-3 px-4">
+    <div className="macos-floating-panel flex min-w-0 flex-1 flex-col overflow-hidden">
+      {/* 44px Header Band */}
+      <header className="hairline-b flex h-11 shrink-0 items-center justify-between gap-3 px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           {renaming && activeSessionId ? (
             <input
@@ -353,7 +354,7 @@ export function ChatWorkbench() {
                   setRenaming(false);
                 }
               }}
-              className="rounded px-2 py-0.5 text-[13px] font-medium outline-none"
+              className="rounded-lg px-2 py-0.5 text-[13px] font-medium outline-none"
               style={{
                 background: "var(--bg-input)",
                 border: "1px solid var(--border-2)",
@@ -368,7 +369,7 @@ export function ChatWorkbench() {
                 setNameDraft(sessionTitle);
                 setRenaming(true);
               }}
-              className="group flex min-w-0 items-center gap-1.5 text-[13px] font-medium"
+              className="group flex min-w-0 items-center gap-1.5 text-[13px] font-semibold"
               style={{ color: "var(--text-primary)" }}
             >
               <span className="truncate">{activeSessionId ? sessionTitle : msg.app.name}</span>
@@ -380,14 +381,20 @@ export function ChatWorkbench() {
 
           {activeWorkspace && (
             <span
-              className="hidden items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex"
               style={{
-                background: "var(--bg-surface-2)",
+                background:
+                  activeWorkspace.hostKind === "local" ? "var(--bg-surface-2)" : "var(--pi-blue-tint)",
                 border: "0.5px solid var(--border-1)",
-                color: "var(--text-secondary)",
+                color:
+                  activeWorkspace.hostKind === "local"
+                    ? "var(--text-secondary)"
+                    : "var(--pi-blue-strong)",
               }}
             >
-              {activeWorkspace.hostKind !== "local" && <Server className="h-3 w-3" style={{ color: "var(--accent)" }} />}
+              {activeWorkspace.hostKind !== "local" && (
+                <Server className="h-3 w-3" style={{ color: "var(--pi-blue)" }} />
+              )}
               <span className="max-w-[180px] truncate">{activeWorkspace.name}</span>
               {activeWorkspace.deviceLabel && (
                 <span style={{ color: "var(--text-tertiary)" }}>· {activeWorkspace.deviceLabel}</span>
@@ -396,7 +403,7 @@ export function ChatWorkbench() {
           )}
         </div>
 
-        {/* Right Side Pane Buttons */}
+        {/* Right Side Pane Pill Buttons */}
         <div className="flex shrink-0 items-center gap-1">
           {(
             [
@@ -414,10 +421,10 @@ export function ChatWorkbench() {
                 type="button"
                 title={btn.label}
                 onClick={() => toggleSideTab(btn.id)}
-                className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
+                className="macos-pill-btn flex h-7 items-center gap-1.5 px-2.5 text-[12px] font-medium hover:bg-[var(--hover-bg)]"
                 style={{
-                  background: active ? "var(--accent-tint)" : undefined,
-                  color: active ? "var(--accent)" : "var(--text-secondary)",
+                  background: active ? "var(--pi-blue-tint)" : undefined,
+                  color: active ? "var(--pi-blue-strong)" : "var(--text-secondary)",
                 }}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -432,11 +439,11 @@ export function ChatWorkbench() {
       {isEmpty ? (
         <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-8">
           <div className="w-full max-w-3xl">
-            <div className={`mb-6 ${homeLayout === "classic" ? "text-center" : "px-4"}`}>
-              <div className={`mb-3 inline-flex items-center gap-2.5 ${homeLayout === "classic" ? "justify-center" : ""}`}>
-                <BrandStarburst size={homeLayout === "classic" ? 36 : 22} />
+            <div className={`mb-7 ${homeLayout === "classic" ? "text-center" : "px-4"}`}>
+              <div className={`mb-3.5 inline-flex items-center gap-3 ${homeLayout === "classic" ? "justify-center" : ""}`}>
+                <BrandPiLogo size={homeLayout === "classic" ? 64 : 38} badge />
                 {homeLayout === "studio" && (
-                  <h1 className="text-[20px] font-medium" style={{ color: "var(--text-primary)" }}>
+                  <h1 className="text-[21px] font-semibold tracking-tight" style={{ color: "var(--text-primary)" }}>
                     {msg.chat.homeGreetingStudio}
                   </h1>
                 )}
@@ -449,7 +456,7 @@ export function ChatWorkbench() {
                   {msg.chat.homeGreetingClassic}
                 </h1>
               )}
-              <p className="mt-1 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+              <p className="mt-1.5 text-[13px]" style={{ color: "var(--text-secondary)" }}>
                 {activeWorkspace
                   ? formatMsg(msg.chat.selectWorkspacePrompt, { name: activeWorkspace.name })
                   : msg.chat.homeSub}
@@ -458,24 +465,26 @@ export function ChatWorkbench() {
 
             <Composer heroMode />
 
-            <div className="mx-auto mt-3 flex max-w-3xl flex-wrap gap-2 px-4">
+            <div className="mx-auto mt-3.5 flex max-w-3xl flex-wrap justify-center gap-2 px-4 sm:justify-start">
               {[
-                msg.chat.quickStarts.review,
-                msg.chat.quickStarts.tests,
-                msg.chat.quickStarts.explain,
-              ].map((promptText) => (
+                { text: msg.chat.quickStarts.review, dot: "var(--pi-coral)" },
+                { text: msg.chat.quickStarts.tests, dot: "var(--pi-blue)" },
+                { text: msg.chat.quickStarts.explain, dot: "var(--pi-gold)" },
+              ].map((item) => (
                 <button
-                  key={promptText}
+                  key={item.text}
                   type="button"
-                  onClick={() => void sendPrompt(promptText)}
-                  className="rounded-lg px-3 py-1.5 text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
+                  onClick={() => void sendPrompt(item.text)}
+                  className="macos-pill-btn flex items-center gap-2 px-3.5 py-1.5 text-[12px] font-medium hover:bg-[var(--hover-bg)]"
                   style={{
                     background: "var(--bg-surface-1)",
-                    border: "0.5px solid var(--border-2)",
+                    border: "1px solid var(--border-1)",
+                    boxShadow: "0 1px 2px rgba(0, 0, 0, 0.03)",
                     color: "var(--text-secondary)",
                   }}
                 >
-                  {promptText}
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.dot }} />
+                  <span>{item.text}</span>
                 </button>
               ))}
             </div>

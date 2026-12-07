@@ -137,14 +137,14 @@ export function SettingsPage() {
   const categories: SettingsCategoryId[] = ["basics", "agent", "stats", "about"];
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-hidden" style={{ background: "var(--bg-canvas)" }}>
+    <div className="macos-floating-panel flex min-w-0 flex-1 flex-col overflow-hidden">
       {/* Top Bar */}
-      <header className="hairline-b flex h-10 shrink-0 items-center justify-between gap-3 px-4">
+      <header className="hairline-b flex h-11 shrink-0 items-center justify-between gap-3 px-4">
         <div className="flex items-center gap-2 text-[13px]">
           <button
             type="button"
             onClick={closeSettings}
-            className="flex items-center gap-1.5 rounded-md px-2 py-1 hover:bg-[var(--hover-bg)]"
+            className="macos-pill-btn flex items-center gap-1.5 px-2.5 py-1 hover:bg-[var(--hover-bg)]"
             style={{ color: "var(--text-secondary)" }}
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -165,11 +165,11 @@ export function SettingsPage() {
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left Settings Nav */}
         <nav
-          className="hairline-r flex w-60 shrink-0 flex-col overflow-y-auto p-3"
+          className="hairline-r flex w-64 shrink-0 flex-col overflow-y-auto p-3"
           style={{ background: "var(--bg-sidebar)" }}
         >
           <div
-            className="mb-3 flex items-center gap-2 rounded-lg px-2.5 py-1.5"
+            className="mb-3 flex items-center gap-2 rounded-xl px-3 py-1.5"
             style={{ background: "var(--bg-input)", border: "1px solid var(--border-1)" }}
           >
             <Search className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-tertiary)" }} />
@@ -188,7 +188,7 @@ export function SettingsPage() {
             return (
               <div key={cat} className="mb-3">
                 <div
-                  className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wide"
+                  className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-wide"
                   style={{ color: "var(--text-tertiary)" }}
                 >
                   {msg.settings.categories[cat]}
@@ -202,7 +202,7 @@ export function SettingsPage() {
                         key={item.id}
                         type="button"
                         onClick={() => openSettings(item.id)}
-                        className="flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] transition-colors hover:bg-[var(--hover-bg)]"
+                        className="flex h-8 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] transition-colors hover:bg-[var(--hover-bg)]"
                         style={{
                           background: active ? "var(--accent-tint)" : undefined,
                           color: active ? "var(--accent)" : "var(--text-secondary)",

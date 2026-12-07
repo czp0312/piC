@@ -2,22 +2,65 @@ import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import { useAppStore } from "../../stores/appStore.js";
 
-export function BrandStarburst({ size = 18 }: { size?: number }) {
-  return (
+/**
+ * Official Pi geometric modular mark sampled from pi's drafting-grid icon:
+ * Coral (#f09082), Cerulean Blue (#4d9abf), and Marigold Gold (#f1be58) on a 4x4 grid.
+ */
+export function BrandPiLogo({
+  size = 20,
+  badge = false,
+}: {
+  size?: number;
+  badge?: boolean;
+}) {
+  const glyph = (
     <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
+      width={badge ? Math.round(size * 0.62) : size}
+      height={badge ? Math.round(size * 0.62) : size}
+      viewBox="0 0 36 36"
       fill="none"
       aria-hidden="true"
       className="shrink-0"
     >
+      {/* Coral top L-bridge: (0,0)-(2,0)-(2,1) */}
       <path
-        d="M12 2L13.9 8.9L20.5 6.2L15.6 11.4L22 14.5L15 15.3L16.8 22L12 16.6L7.2 22L9 15.3L2 14.5L8.4 11.4L3.5 6.2L10.1 8.9L12 2Z"
-        fill="var(--accent)"
+        d="M3.2 2H24.8C25.4627 2 26 2.53726 26 3.2V16.8C26 17.4627 25.4627 18 24.8 18H19.2C18.5373 18 18 17.4627 18 16.8V10H3.2C2.53726 10 2 9.46274 2 8.8V3.2C2 2.53726 2.53726 2 3.2 2Z"
+        fill="var(--pi-coral)"
       />
+      {/* Cerulean Blue left stem + middle cross-arm */}
+      <path
+        d="M3.2 10H8.8C9.46274 10 10 10.5373 10 11.2V18H16.8C17.4627 18 18 18.5373 18 19.2V24.8C18 25.4627 17.4627 26 16.8 26H10V32.8C10 33.4627 9.46274 34 8.8 34H3.2C2.53726 34 2 33.4627 2 32.8V11.2C2 10.5373 2.53726 10 3.2 10Z"
+        fill="var(--pi-blue)"
+      />
+      {/* Marigold Gold right leg: (3,2)-(3,3) */}
+      <rect x="26" y="18" width="8" height="16" rx="1.2" fill="var(--pi-gold)" />
     </svg>
   );
+
+  if (!badge) return glyph;
+
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-center shadow-sm"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.round(size * 0.28),
+        background: "var(--pi-paper)",
+        border: "1px solid var(--border-2)",
+        backgroundImage:
+          "linear-gradient(to right, rgba(128,120,112,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(128,120,112,0.08) 1px, transparent 1px)",
+        backgroundSize: `${Math.max(6, Math.round(size / 5))}px ${Math.max(6, Math.round(size / 5))}px`,
+      }}
+    >
+      {glyph}
+    </span>
+  );
+}
+
+/** Backwards-compatible alias used across header/chat home screens */
+export function BrandStarburst({ size = 18 }: { size?: number }) {
+  return <BrandPiLogo size={size} />;
 }
 
 export function ToggleSwitch({
@@ -39,13 +82,14 @@ export function ToggleSwitch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="relative inline-flex h-[20px] w-[36px] shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+      className="relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50"
       style={{
         backgroundColor: checked ? "var(--accent)" : "var(--border-2)",
+        boxShadow: "inset 0 1px 2px rgba(0,0,0,0.08)",
       }}
     >
       <span
-        className="inline-block h-[16px] w-[16px] rounded-full bg-white shadow-sm transition-transform"
+        className="inline-block h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform"
         style={{
           transform: checked ? "translateX(18px)" : "translateX(2px)",
         }}
@@ -67,10 +111,11 @@ export function SettingsCard({
 }) {
   return (
     <div
-      className="rounded-xl p-4"
+      className="rounded-[16px] p-4"
       style={{
         background: "var(--bg-surface-1)",
         border: "1px solid var(--border-1)",
+        boxShadow: "var(--shadow-card)",
       }}
     >
       {(title || actions) && (
@@ -130,29 +175,40 @@ export function ToastContainer() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col gap-2">
+    <div className="pointer-events-none fixed right-5 bottom-5 z-50 flex flex-col gap-2">
       {toasts.map((t) => (
         <div
           key={t.id}
-          className="pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[13px] shadow-lg"
+          className="macos-glass pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-2xl px-4 py-2.5 text-[13px]"
           style={{
             background: "var(--bg-overlay)",
             border: `1px solid ${
               t.notifyType === "error"
                 ? "var(--status-error)"
                 : t.notifyType === "warning"
-                  ? "var(--status-connecting)"
+                  ? "var(--pi-gold)"
                   : "var(--border-2)"
             }`,
             boxShadow: "var(--shadow-popover)",
             color: "var(--text-primary)",
           }}
         >
+          <span
+            className="h-2 w-2 shrink-0 rounded-full"
+            style={{
+              background:
+                t.notifyType === "error"
+                  ? "var(--status-error)"
+                  : t.notifyType === "warning"
+                    ? "var(--pi-gold)"
+                    : "var(--pi-blue)",
+            }}
+          />
           <span className="flex-1">{t.message}</span>
           <button
             type="button"
             onClick={() => dismiss(t.id)}
-            className="rounded p-0.5 opacity-60 hover:opacity-100"
+            className="rounded-full p-1 opacity-60 transition-opacity hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>

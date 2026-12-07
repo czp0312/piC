@@ -78,61 +78,89 @@ export function App() {
     createNewSession,
   ]);
 
+  const desktopPlatform = typeof window !== "undefined" ? window.picDesktop?.platform : undefined;
+  const isDesktop = Boolean(desktopPlatform);
+
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden" style={{ background: "var(--bg-canvas)" }}>
-      {connectionState !== "connected" && (
+    <div
+      className="flex h-full w-full flex-col overflow-hidden"
+      style={{ background: "var(--bg-window)" }}
+    >
+      {isDesktop && (
         <div
-          className="flex shrink-0 items-center justify-between gap-3 px-4 py-1.5 text-[12px]"
-          style={{
-            background: "var(--accent-tint)",
-            borderBottom: "0.5px solid var(--border-1)",
-            color: "var(--text-primary)",
-          }}
+          className={`macos-drag flex h-9 shrink-0 items-center justify-center px-3 ${
+            desktopPlatform === "darwin" ? "pl-20" : "pr-36"
+          }`}
+          style={{ color: "var(--text-secondary)" }}
         >
-          <span className="flex items-center gap-2">
-            <AlertTriangle className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
-            <span>
-              {connectionState === "connecting" ? msg.app.connecting : msg.app.disconnected}
-              {connectionError ? ` (${connectionError})` : ""}
+          <div className="flex items-center gap-2 text-[12px] font-medium tracking-tight">
+            <span className="flex items-center gap-1" aria-hidden="true">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--pi-coral)" }} />
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--pi-blue)" }} />
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--pi-gold)" }} />
             </span>
-          </span>
-          <button
-            type="button"
-            onClick={() => void reconnect()}
-            className="flex items-center gap-1 rounded px-2 py-0.5 font-medium"
-            style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+            <span style={{ color: "var(--text-secondary)" }}>{msg.app.name}</span>
+          </div>
+        </div>
+      )}
+
+      {connectionState !== "connected" && (
+        <div className={`shrink-0 px-2 ${isDesktop ? "pb-2" : "pt-2"}`}>
+          <div
+            className="flex items-center justify-between gap-3 rounded-xl px-4 py-1.5 text-[12px]"
+            style={{
+              background: "var(--accent-tint)",
+              border: "1px solid var(--border-1)",
+              color: "var(--text-primary)",
+            }}
           >
-            <RefreshCw className="h-3 w-3" />
-            <span>{msg.app.retryConnect}</span>
-          </button>
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+              <span>
+                {connectionState === "connecting" ? msg.app.connecting : msg.app.disconnected}
+                {connectionError ? ` (${connectionError})` : ""}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void reconnect()}
+              className="macos-pill-btn flex items-center gap-1 px-2.5 py-0.5 font-medium"
+              style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>{msg.app.retryConnect}</span>
+            </button>
+          </div>
         </div>
       )}
 
       {connectionState === "connected" && serverInfo && !serverInfo.piStatus.installed && (
-        <div
-          className="flex shrink-0 items-center justify-between gap-3 px-4 py-1.5 text-[12px]"
-          style={{
-            background: "rgba(214,69,69,0.12)",
-            borderBottom: "0.5px solid var(--status-error)",
-            color: "var(--text-primary)",
-          }}
-        >
-          <span className="flex items-center gap-2">
-            <AlertTriangle className="h-3.5 w-3.5" style={{ color: "var(--status-error)" }} />
-            <span>{serverInfo.piStatus.error || msg.app.piMissing}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => openSettings("general")}
-            className="rounded px-2 py-0.5 font-medium"
-            style={{ background: "var(--status-error)", color: "#fff" }}
+        <div className={`shrink-0 px-2 ${isDesktop ? "pb-2" : "pt-2"}`}>
+          <div
+            className="flex items-center justify-between gap-3 rounded-xl px-4 py-1.5 text-[12px]"
+            style={{
+              background: "rgba(217, 83, 79, 0.12)",
+              border: "1px solid var(--status-error)",
+              color: "var(--text-primary)",
+            }}
           >
-            {msg.app.openSettings}
-          </button>
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="h-3.5 w-3.5" style={{ color: "var(--status-error)" }} />
+              <span>{serverInfo.piStatus.error || msg.app.piMissing}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => openSettings("general")}
+              className="macos-pill-btn px-2.5 py-0.5 font-medium"
+              style={{ background: "var(--status-error)", color: "#fff" }}
+            >
+              {msg.app.openSettings}
+            </button>
+          </div>
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className={`flex min-h-0 flex-1 gap-2 overflow-hidden px-2 pb-2 ${isDesktop ? "pt-0" : "pt-2"}`}>
         <Sidebar />
         {viewMode === "settings" ? (
           <SettingsPage />

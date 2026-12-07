@@ -31,25 +31,33 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
 
   return (
     <div
-      className="my-3 overflow-hidden rounded-xl"
+      className="my-3 overflow-hidden rounded-[14px]"
       style={{
         background: "var(--bg-code)",
         border: "1px solid var(--border-1)",
+        boxShadow: "var(--shadow-card)",
       }}
     >
       <div
-        className="flex items-center justify-between px-3 py-1.5 text-[11px]"
+        className="flex items-center justify-between px-3.5 py-2 text-[11px]"
         style={{
           background: "var(--bg-surface-2)",
           borderBottom: "0.5px solid var(--border-1)",
           color: "var(--text-secondary)",
         }}
       >
-        <span className="font-mono uppercase tracking-wider">{language || "code"}</span>
+        <div className="flex items-center gap-2">
+          <span className="flex items-center gap-1" aria-hidden="true">
+            <span className="h-2 w-2 rounded-full opacity-80" style={{ background: "var(--pi-coral)" }} />
+            <span className="h-2 w-2 rounded-full opacity-80" style={{ background: "var(--pi-gold)" }} />
+            <span className="h-2 w-2 rounded-full opacity-80" style={{ background: "var(--pi-blue)" }} />
+          </span>
+          <span className="font-mono uppercase tracking-wider">{language || "code"}</span>
+        </div>
         <button
           type="button"
           onClick={handleCopy}
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-[var(--hover-bg)]"
+          className="macos-pill-btn flex items-center gap-1 px-2 py-0.5 hover:bg-[var(--hover-bg)]"
         >
           {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
           <span>{copied ? "Copied" : "Copy"}</span>

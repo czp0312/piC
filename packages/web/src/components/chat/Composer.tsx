@@ -171,7 +171,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
         {/* Slash Command Autocomplete */}
         {slashSuggestions.length > 0 && (
           <div
-            className="mb-2 max-h-52 overflow-y-auto rounded-xl p-1.5"
+            className="macos-glass mb-2 max-h-52 overflow-y-auto rounded-2xl p-1.5"
             style={{
               background: "var(--bg-overlay)",
               border: "1px solid var(--border-2)",
@@ -186,7 +186,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                   setText(`/${cmd.name} `);
                   textareaRef.current?.focus();
                 }}
-                className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
+                className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
               >
                 <span className="font-mono font-medium" style={{ color: "var(--accent)" }}>
                   /{cmd.name}
@@ -202,7 +202,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
         {/* Attachment Thumbnail Rail */}
         {images.length > 0 && (
           <div
-            className="flex gap-2 rounded-t-[14px] p-2.5 pb-2"
+            className="flex gap-2 rounded-t-[20px] p-2.5 pb-2"
             style={{
               background: "var(--bg-input)",
               border: "1px solid var(--border-2)",
@@ -210,7 +210,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             }}
           >
             {images.map((img, i) => (
-              <div key={i} className="relative h-16 w-16 overflow-hidden rounded-lg border border-[var(--border-1)]">
+              <div key={i} className="relative h-16 w-16 overflow-hidden rounded-xl border border-[var(--border-1)]">
                 <img
                   src={`data:${img.mimeType};base64,${img.data}`}
                   alt="attachment"
@@ -230,7 +230,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
         {/* Main Input Box */}
         <div
-          className={`relative transition-shadow ${images.length > 0 ? "rounded-b-[14px]" : "rounded-[14px]"} ${heroMode ? "min-h-[84px]" : ""}`}
+          className={`relative transition-all ${images.length > 0 ? "rounded-b-[20px]" : "rounded-[22px]"} ${heroMode ? "min-h-[92px]" : ""}`}
           style={{
             background: "var(--bg-input)",
             border: `1px solid ${focused ? "var(--focus-rim)" : "var(--border-2)"}`,
@@ -246,17 +246,17 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             onChange={(e) => setText(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder={isStreaming ? msg.chat.placeholderStreaming : msg.chat.placeholder}
-            className="max-h-[180px] min-h-[40px] w-full resize-none bg-transparent py-2.5 pr-12 pl-3.5 text-[14px] outline-none"
+            className="max-h-[180px] min-h-[44px] w-full resize-none bg-transparent py-3 pr-14 pl-4 text-[14px] outline-none"
             style={{ color: "var(--text-primary)" }}
           />
 
-          <div className="absolute right-2 bottom-2 flex items-center gap-1">
+          <div className="absolute right-2.5 bottom-2.5 flex items-center gap-1.5">
             {isStreaming && (
               <button
                 type="button"
                 title={msg.chat.stop}
                 onClick={() => void abortActiveRun()}
-                className="flex h-7 w-7 items-center justify-center rounded-md border hover:bg-[var(--hover-bg)]"
+                className="macos-pill-btn flex h-8 w-8 items-center justify-center border hover:bg-[var(--hover-bg)]"
                 style={{ borderColor: "var(--border-2)", color: "var(--text-primary)" }}
               >
                 <Square className="h-3 w-3 fill-current" />
@@ -267,10 +267,11 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
               title={isStreaming ? (streamBehavior === "steer" ? msg.chat.steer : msg.chat.followUp) : msg.chat.send}
               disabled={!text.trim() && images.length === 0}
               onClick={() => void handleSend()}
-              className="flex h-7 w-7 items-center justify-center rounded-md transition-opacity disabled:opacity-35"
+              className="macos-pill-btn flex h-8 w-8 items-center justify-center disabled:opacity-35"
               style={{
                 background: "var(--accent)",
                 color: "var(--accent-text)",
+                boxShadow: "0 2px 6px rgba(224, 118, 103, 0.28)",
               }}
             >
               <ArrowUp className="h-4 w-4" />
@@ -279,7 +280,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
         </div>
 
         {/* Bottom Transparent Toolbar */}
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[12px]">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[12px]">
           <div className="flex items-center gap-1">
             <input
               ref={fileRef}
@@ -293,7 +294,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
               type="button"
               title={msg.chat.attachImage}
               onClick={() => fileRef.current?.click()}
-              className="flex h-7 items-center gap-1 rounded-md px-2 opacity-75 hover:bg-[var(--hover-bg)] hover:opacity-100"
+              className="macos-pill-btn flex h-7 items-center gap-1 px-2.5 opacity-80 hover:bg-[var(--hover-bg)] hover:opacity-100"
               style={{ color: "var(--text-secondary)" }}
             >
               <ImagePlus className="h-3.5 w-3.5" />
@@ -305,7 +306,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                 setText((prev) => (prev.startsWith("/") ? prev : "/" + prev));
                 textareaRef.current?.focus();
               }}
-              className="flex h-7 items-center gap-1 rounded-md px-2 opacity-75 hover:bg-[var(--hover-bg)] hover:opacity-100"
+              className="macos-pill-btn flex h-7 items-center gap-1 px-2.5 opacity-80 hover:bg-[var(--hover-bg)] hover:opacity-100"
               style={{ color: "var(--text-secondary)" }}
             >
               <Slash className="h-3.5 w-3.5" />
@@ -313,13 +314,13 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
             {isStreaming && (
               <div
-                className="ml-1 inline-flex rounded-md p-0.5 text-[11px]"
+                className="ml-1 inline-flex rounded-full p-0.5 text-[11px]"
                 style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
               >
                 <button
                   type="button"
                   onClick={() => setStreamBehavior("steer")}
-                  className="rounded px-2 py-0.5"
+                  className="rounded-full px-2.5 py-0.5"
                   style={{
                     background: streamBehavior === "steer" ? "var(--bg-overlay)" : "transparent",
                     color: streamBehavior === "steer" ? "var(--text-primary)" : "var(--text-tertiary)",
@@ -330,7 +331,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                 <button
                   type="button"
                   onClick={() => setStreamBehavior("followUp")}
-                  className="rounded px-2 py-0.5"
+                  className="rounded-full px-2.5 py-0.5"
                   style={{
                     background: streamBehavior === "followUp" ? "var(--bg-overlay)" : "transparent",
                     color:
@@ -349,7 +350,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                 type="button"
                 title={msg.chat.compactContext}
                 onClick={() => void compactActiveSession()}
-                className="flex h-7 items-center gap-1 rounded-md px-2 text-[11px] tabular-nums opacity-75 hover:bg-[var(--hover-bg)] hover:opacity-100"
+                className="macos-pill-btn flex h-7 items-center gap-1 px-2.5 text-[11px] tabular-nums opacity-80 hover:bg-[var(--hover-bg)] hover:opacity-100"
                 style={{ color: "var(--text-secondary)" }}
               >
                 <Minimize2 className="h-3 w-3" />
@@ -365,11 +366,11 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                   setThinkingMenuOpen((v) => !v);
                   setModelPickerOpen(false);
                 }}
-                className="flex h-7 items-center gap-1 rounded-md px-2 opacity-80 hover:bg-[var(--hover-bg)] hover:opacity-100"
+                className="macos-pill-btn flex h-7 items-center gap-1 px-2.5 opacity-85 hover:bg-[var(--hover-bg)] hover:opacity-100"
                 style={{
                   color:
                     currentThinking === "high" || currentThinking === "xhigh" || currentThinking === "max"
-                      ? "var(--accent)"
+                      ? "var(--pi-gold-ink)"
                       : "var(--text-secondary)",
                 }}
               >
@@ -379,7 +380,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
               {thinkingMenuOpen && (
                 <div
-                  className="absolute right-0 bottom-8 z-30 w-36 rounded-xl p-1"
+                  className="macos-glass absolute right-0 bottom-9 z-30 w-36 rounded-2xl p-1.5"
                   style={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
@@ -394,7 +395,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                         setThinkingMenuOpen(false);
                         void setSessionThinkingLevel(lvl);
                       }}
-                      className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[12px] capitalize hover:bg-[var(--hover-bg)]"
+                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12px] capitalize hover:bg-[var(--hover-bg)]"
                       style={{
                         color: currentThinking === lvl ? "var(--accent)" : "var(--text-primary)",
                       }}
@@ -414,10 +415,10 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                   setModelPickerOpen((v) => !v);
                   setThinkingMenuOpen(false);
                 }}
-                className="flex h-7 max-w-[240px] items-center gap-1.5 rounded-md px-2 font-medium opacity-85 hover:bg-[var(--hover-bg)] hover:opacity-100"
+                className="macos-pill-btn flex h-7 max-w-[240px] items-center gap-1.5 px-2.5 font-medium opacity-90 hover:bg-[var(--hover-bg)] hover:opacity-100"
                 style={{ color: "var(--text-primary)" }}
               >
-                <Cpu className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-secondary)" }} />
+                <Cpu className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--pi-blue)" }} />
                 <span className="truncate">
                   {currentModel ? `${currentModel.name || currentModel.id}` : msg.chat.modelSelect}
                 </span>
@@ -426,7 +427,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
               {modelPickerOpen && (
                 <div
-                  className="absolute right-0 bottom-8 z-30 flex max-h-80 w-80 flex-col overflow-hidden rounded-xl"
+                  className="macos-glass absolute right-0 bottom-9 z-30 flex max-h-80 w-80 flex-col overflow-hidden rounded-2xl"
                   style={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
@@ -439,7 +440,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                       value={modelSearch}
                       onChange={(e) => setModelSearch(e.target.value)}
                       placeholder="Filter models..."
-                      className="w-full rounded-lg px-2.5 py-1.5 text-[12px] outline-none"
+                      className="w-full rounded-xl px-3 py-1.5 text-[12px] outline-none"
                       style={{
                         background: "var(--bg-input)",
                         border: "1px solid var(--border-1)",
@@ -472,7 +473,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                                   setModelPickerOpen(false);
                                   void setSessionModel(m.provider, m.id);
                                 }}
-                                className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
+                                className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
                                 style={{
                                   color: selected ? "var(--accent)" : "var(--text-primary)",
                                   background: selected ? "var(--accent-tint)" : undefined,

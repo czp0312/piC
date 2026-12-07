@@ -25,7 +25,7 @@ import {
 import type { SessionSummary, WorkspaceEntry } from "@pic/protocol";
 import { formatMsg } from "../../i18n/index.js";
 import { useAppStore } from "../../stores/appStore.js";
-import { BrandStarburst } from "../common/BrandMark.js";
+import { BrandPiLogo } from "../common/BrandMark.js";
 
 export function Sidebar() {
   const msg = useAppStore((s) => s.messages);
@@ -92,15 +92,19 @@ export function Sidebar() {
   if (collapsed) {
     return (
       <aside
-        className="hairline-r flex h-full w-12 shrink-0 flex-col items-center justify-between py-3"
-        style={{ background: "var(--bg-sidebar)" }}
+        className="macos-glass flex h-full w-13 shrink-0 flex-col items-center justify-between rounded-[18px] py-3"
+        style={{
+          background: "var(--bg-sidebar)",
+          border: "1px solid var(--border-1)",
+          boxShadow: "var(--shadow-card)",
+        }}
       >
         <div className="flex flex-col items-center gap-2">
           <button
             type="button"
             onClick={() => setCollapsed(false)}
             title="Expand sidebar"
-            className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--hover-bg)]"
+            className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
             style={{ color: "var(--text-secondary)" }}
           >
             <PanelLeftOpen className="h-4 w-4" />
@@ -109,8 +113,8 @@ export function Sidebar() {
             type="button"
             onClick={() => void createNewSession()}
             title={msg.sidebar.newSession}
-            className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--hover-bg)]"
-            style={{ color: "var(--text-primary)" }}
+            className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
+            style={{ color: "var(--accent)", background: "var(--accent-tint)" }}
           >
             <SquarePen className="h-4 w-4" />
           </button>
@@ -118,8 +122,8 @@ export function Sidebar() {
             type="button"
             onClick={() => setAddProjectModalOpen(true)}
             title={msg.sidebar.addProject}
-            className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--hover-bg)]"
-            style={{ color: "var(--text-secondary)" }}
+            className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
+            style={{ color: "var(--pi-blue)" }}
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -128,7 +132,7 @@ export function Sidebar() {
           type="button"
           onClick={() => openSettings()}
           title={msg.app.openSettings}
-          className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--hover-bg)]"
+          className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <Settings className="h-4 w-4" />
@@ -170,9 +174,11 @@ export function Sidebar() {
     return (
       <div key={ws.id} className="mb-1">
         <div
-          className="group flex h-7 items-center gap-1 rounded-md px-1.5 transition-colors hover:bg-[var(--hover-bg)]"
+          className="group flex h-8 items-center gap-1 rounded-[11px] px-2 transition-all hover:bg-[var(--hover-bg)]"
           style={{
-            background: isSelected ? "var(--hover-bg)" : undefined,
+            background: isSelected ? "var(--bg-surface-1)" : undefined,
+            border: isSelected ? "1px solid var(--border-1)" : "1px solid transparent",
+            boxShadow: isSelected ? "0 1px 2px rgba(0, 0, 0, 0.04)" : undefined,
           }}
         >
           <button
@@ -217,10 +223,10 @@ export function Sidebar() {
                   e.stopPropagation();
                   openSettings("remote");
                 }}
-                className="max-w-[76px] shrink-0 truncate rounded px-1 py-0.5 text-[10px] font-medium hover:opacity-80"
+                className="max-w-[78px] shrink-0 truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium hover:opacity-85"
                 style={{
-                  background: "var(--bg-surface-2)",
-                  color: "var(--text-tertiary)",
+                  background: remoteStatus === "online" ? "var(--pi-blue-tint)" : "var(--bg-surface-2)",
+                  color: remoteStatus === "online" ? "var(--pi-blue-strong)" : "var(--text-tertiary)",
                   border: "0.5px solid var(--border-1)",
                 }}
               >
@@ -236,8 +242,8 @@ export function Sidebar() {
                 type="button"
                 title={msg.sidebar.connectDevice}
                 onClick={() => void handleTestRemote(ws.remoteDeviceId!)}
-                className="rounded p-1 hover:bg-[var(--bg-surface-3)]"
-                style={{ color: "var(--text-secondary)" }}
+                className="rounded-full p-1 hover:bg-[var(--bg-surface-2)]"
+                style={{ color: "var(--pi-blue)" }}
               >
                 <RefreshCw className={`h-3 w-3 ${isTesting ? "animate-spin" : ""}`} />
               </button>
@@ -246,7 +252,7 @@ export function Sidebar() {
               type="button"
               title={msg.sidebar.newProjectSession}
               onClick={() => void createNewSession(ws.id)}
-              className="rounded p-1 hover:bg-[var(--bg-surface-3)]"
+              className="rounded-full p-1 hover:bg-[var(--bg-surface-2)]"
               style={{ color: "var(--text-secondary)" }}
             >
               <Plus className="h-3 w-3" />
@@ -258,7 +264,7 @@ export function Sidebar() {
                 selectWorkspace(ws.id);
                 setSidePaneOpen(true, "terminal");
               }}
-              className="rounded p-1 hover:bg-[var(--bg-surface-3)]"
+              className="rounded-full p-1 hover:bg-[var(--bg-surface-2)]"
               style={{ color: "var(--text-secondary)" }}
             >
               <Terminal className="h-3 w-3" />
@@ -267,8 +273,8 @@ export function Sidebar() {
               type="button"
               title={ws.pinned ? msg.sidebar.unpinProject : msg.sidebar.pinProject}
               onClick={() => void handleTogglePin(ws)}
-              className="rounded p-1 hover:bg-[var(--bg-surface-3)]"
-              style={{ color: ws.pinned ? "var(--accent)" : "var(--text-secondary)" }}
+              className="rounded-full p-1 hover:bg-[var(--bg-surface-2)]"
+              style={{ color: ws.pinned ? "var(--pi-gold-ink)" : "var(--text-secondary)" }}
             >
               {ws.pinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
             </button>
@@ -276,7 +282,7 @@ export function Sidebar() {
               type="button"
               title={msg.sidebar.removeProject}
               onClick={() => void handleRemoveWorkspace(ws)}
-              className="rounded p-1 hover:bg-[var(--bg-surface-3)]"
+              className="rounded-full p-1 hover:bg-[var(--bg-surface-2)]"
               style={{ color: "var(--text-tertiary)" }}
             >
               <Trash2 className="h-3 w-3" />
@@ -285,7 +291,7 @@ export function Sidebar() {
         </div>
 
         {isExpanded && (
-          <div className="ml-4 flex flex-col gap-0.5 pl-2" style={{ borderLeft: "0.5px solid var(--divider)" }}>
+          <div className="ml-4 mt-0.5 flex flex-col gap-0.5 pl-2" style={{ borderLeft: "1px solid var(--divider)" }}>
             {wsSessions.length === 0 ? (
               <div className="px-2 py-1 text-[11px]" style={{ color: "var(--text-caption)" }}>
                 {msg.sidebar.noSessions}
@@ -307,17 +313,22 @@ export function Sidebar() {
                         remoteDeviceId: ws.remoteDeviceId,
                       })
                     }
-                    className="flex h-7 items-center gap-2 rounded-md px-2 text-left text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
+                    className="flex h-7 items-center gap-2 rounded-[9px] px-2 text-left text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
                     style={{
-                      background: active ? "var(--hover-bg)" : undefined,
+                      background: active ? "var(--accent-tint)" : undefined,
                       color: active ? "var(--text-primary)" : "var(--text-secondary)",
+                      fontWeight: active ? 500 : 400,
                     }}
                   >
                     <span
                       className={`h-1.5 w-1.5 shrink-0 rounded-full ${sess.isRunning ? "animate-pulse" : ""}`}
                       style={{
-                        background: sess.isRunning ? "var(--accent)" : "transparent",
-                        border: sess.isRunning ? "none" : "1px solid var(--text-tertiary)",
+                        background: sess.isRunning
+                          ? "var(--accent)"
+                          : active
+                            ? "var(--pi-blue)"
+                            : "transparent",
+                        border: sess.isRunning || active ? "none" : "1px solid var(--text-tertiary)",
                       }}
                     />
                     <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -333,13 +344,17 @@ export function Sidebar() {
 
   return (
     <aside
-      className="hairline-r flex h-full w-[264px] shrink-0 flex-col"
-      style={{ background: "var(--bg-sidebar)" }}
+      className="macos-glass flex h-full w-[268px] shrink-0 flex-col overflow-hidden rounded-[18px]"
+      style={{
+        background: "var(--bg-sidebar)",
+        border: "1px solid var(--border-1)",
+        boxShadow: "var(--shadow-card)",
+      }}
     >
       {/* Top Brand Header */}
-      <div className="flex h-10 shrink-0 items-center justify-between px-3">
+      <div className="flex h-11 shrink-0 items-center justify-between px-3">
         <div className="flex items-center gap-2">
-          <BrandStarburst size={17} />
+          <BrandPiLogo size={22} badge />
           <span className="text-[14px] font-semibold tracking-tight" style={{ color: "var(--text-primary)" }}>
             {msg.app.name}
           </span>
@@ -347,7 +362,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => setCollapsed(true)}
-          className="rounded-md p-1.5 hover:bg-[var(--hover-bg)]"
+          className="rounded-full p-1.5 transition-colors hover:bg-[var(--hover-bg)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <PanelLeftClose className="h-4 w-4" />
@@ -355,12 +370,17 @@ export function Sidebar() {
       </div>
 
       {/* Primary Actions */}
-      <div className="flex flex-col gap-1 px-2 pb-2">
+      <div className="flex flex-col gap-1.5 px-2.5 pb-2.5">
         <button
           type="button"
           onClick={() => void createNewSession()}
-          className="flex h-7 items-center gap-2 rounded-md px-2 text-[13px] font-medium transition-colors hover:bg-[var(--hover-bg)]"
-          style={{ color: "var(--text-primary)" }}
+          className="macos-pill-btn flex h-8 items-center gap-2 rounded-[12px] px-3 text-[13px] font-medium transition-colors hover:opacity-95"
+          style={{
+            background: "var(--bg-surface-1)",
+            border: "1px solid var(--border-1)",
+            boxShadow: "0 1px 2px rgba(0, 0, 0, 0.04)",
+            color: "var(--text-primary)",
+          }}
         >
           <SquarePen className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
           <span>{msg.sidebar.newSession}</span>
@@ -368,16 +388,24 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="flex h-7 items-center justify-between rounded-md px-2 text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
-          style={{ color: "var(--text-secondary)" }}
+          className="flex h-8 items-center justify-between rounded-[12px] px-3 text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
+          style={{
+            background: "var(--hover-bg)",
+            border: "0.5px solid var(--border-1)",
+            color: "var(--text-secondary)",
+          }}
         >
           <span className="flex items-center gap-2">
             <Search className="h-3.5 w-3.5" />
             <span>{msg.sidebar.searchPlaceholder}</span>
           </span>
           <kbd
-            className="rounded px-1 text-[10px]"
-            style={{ border: "1px solid var(--border-1)", color: "var(--text-tertiary)" }}
+            className="rounded-full px-1.5 py-0.5 text-[10px]"
+            style={{
+              background: "var(--bg-surface-1)",
+              border: "1px solid var(--border-1)",
+              color: "var(--text-tertiary)",
+            }}
           >
             ⌘K
           </kbd>
@@ -385,10 +413,10 @@ export function Sidebar() {
       </div>
 
       {/* Projects Section (Local + WSL + SSH + Docker) */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-1">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2.5 py-1">
         {pinnedProjects.length > 0 && (
           <div className="mb-2">
-            <div className="px-2 py-1 text-[11px] font-medium" style={{ color: "var(--text-tertiary)" }}>
+            <div className="px-2 py-1 text-[11px] font-semibold tracking-wide" style={{ color: "var(--text-tertiary)" }}>
               {msg.sidebar.pinned}
             </div>
             {pinnedProjects.map(renderProjectNode)}
@@ -396,14 +424,14 @@ export function Sidebar() {
         )}
 
         <div className="flex items-center justify-between px-2 py-1">
-          <span className="text-[11px] font-medium" style={{ color: "var(--text-tertiary)" }}>
+          <span className="text-[11px] font-semibold tracking-wide" style={{ color: "var(--text-tertiary)" }}>
             {msg.sidebar.projects}
           </span>
           <button
             type="button"
             title={msg.sidebar.addProject}
             onClick={() => setAddProjectModalOpen(true)}
-            className="rounded p-1 hover:bg-[var(--hover-bg)]"
+            className="rounded-full p-1 transition-colors hover:bg-[var(--hover-bg)]"
             style={{ color: "var(--text-secondary)" }}
           >
             <Plus className="h-3.5 w-3.5" />
@@ -414,8 +442,8 @@ export function Sidebar() {
           <button
             type="button"
             onClick={() => setAddProjectModalOpen(true)}
-            className="mx-1 mt-1 rounded-xl p-3 text-left text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
-            style={{ border: "0.5px dashed var(--border-2)", color: "var(--text-secondary)" }}
+            className="mx-1 mt-1 rounded-2xl p-3.5 text-left text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
+            style={{ border: "1px dashed var(--border-2)", color: "var(--text-secondary)" }}
           >
             {msg.sidebar.noProjects}
           </button>
@@ -425,7 +453,7 @@ export function Sidebar() {
       </div>
 
       {/* Footer */}
-      <div className="hairline-t flex shrink-0 items-center justify-between gap-1 px-2.5 py-2">
+      <div className="hairline-t flex shrink-0 items-center justify-between gap-1 px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <span
             className="h-2 w-2 shrink-0 rounded-full"
@@ -442,7 +470,7 @@ export function Sidebar() {
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             title={msg.settings.general.language}
@@ -451,7 +479,7 @@ export function Sidebar() {
                 locale: resolvedLocale === "zh-CN" ? "en-US" : "zh-CN",
               })
             }
-            className="flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium hover:bg-[var(--hover-bg)]"
+            className="flex h-7 items-center gap-1 rounded-full px-2 text-[11px] font-medium transition-colors hover:bg-[var(--hover-bg)]"
             style={{ color: "var(--text-secondary)" }}
           >
             <Languages className="h-3.5 w-3.5" />
@@ -465,7 +493,7 @@ export function Sidebar() {
               const nextMode = appSettings.themeMode === "dark" ? "light" : "dark";
               void updateAppSettings({ themeMode: nextMode });
             }}
-            className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--hover-bg)]"
+            className="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
             style={{ color: "var(--text-secondary)" }}
           >
             {appSettings.themeMode === "dark" ? (
@@ -479,7 +507,7 @@ export function Sidebar() {
             type="button"
             title={msg.app.openSettings}
             onClick={() => openSettings()}
-            className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--hover-bg)]"
+            className="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
             style={{ color: "var(--text-secondary)" }}
           >
             <Settings className="h-3.5 w-3.5" />

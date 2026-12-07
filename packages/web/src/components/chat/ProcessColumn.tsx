@@ -43,10 +43,11 @@ export function ProcessColumn({
 
       {columnOpen && (
         <div
-          className="overflow-hidden rounded-lg"
+          className="overflow-hidden rounded-[14px]"
           style={{
             background: "var(--bg-surface-1)",
             border: "1px solid var(--border-1)",
+            boxShadow: "var(--shadow-card)",
           }}
         >
           {steps.map((step, idx) => {

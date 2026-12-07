@@ -11,7 +11,7 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  background: var(--bg-canvas);
+  background: var(--bg-window);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: calc(14px * var(--font-scale));
@@ -19,9 +19,47 @@ body,
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Electron frameless titlebar drag & controls */
+.macos-drag {
+  -webkit-app-region: drag;
+}
+
+.macos-no-drag,
+.macos-drag button,
+.macos-drag a,
+.macos-drag input,
+.macos-drag select {
+  -webkit-app-region: no-drag;
+}
+
+.macos-glass {
+  backdrop-filter: blur(22px) saturate(1.45);
+  -webkit-backdrop-filter: blur(22px) saturate(1.45);
+}
+
+.macos-floating-panel {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-shell);
+  box-shadow: var(--shadow-window);
+}
+
+.macos-pill-btn {
+  border-radius: 9999px;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.macos-pill-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -98,16 +136,16 @@ body,
   font-size: 0.875em;
   background: var(--hover-bg);
   border: 1px solid var(--border-1);
-  border-radius: 4px;
-  padding: 0.1em 0.35em;
+  border-radius: 6px;
+  padding: 0.12em 0.4em;
 }
 
 .claude-prose blockquote {
   margin: 0.85em 0;
-  padding: 0.5em 0.9em;
-  border-left: 2px solid var(--border-3);
+  padding: 0.55em 1em;
+  border-left: 3px solid var(--pi-blue);
   background: var(--hover-bg);
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 12px 12px 0;
   color: var(--text-secondary);
 }
 
@@ -130,8 +168,8 @@ body,
   border-collapse: separate;
   border-spacing: 0;
   margin: 1em 0;
-  border: 0.5px solid var(--border-2);
-  border-radius: 10px;
+  border: 1px solid var(--border-1);
+  border-radius: 12px;
   overflow: hidden;
   font-family: var(--font-sans);
   font-size: 13px;
@@ -142,7 +180,7 @@ body,
   font-weight: 600;
   text-align: left;
   padding: 8px 12px;
-  border-bottom: 0.5px solid var(--border-2);
+  border-bottom: 1px solid var(--border-1);
 }
 
 .claude-prose td {
@@ -172,7 +210,7 @@ body,
 :root[data-mode="dark"] .hljs-keyword,
 :root[data-mode="dark"] .hljs-selector-tag,
 :root[data-mode="dark"] .hljs-literal {
-  color: #eb9170;
+  color: var(--pi-coral);
 }
 .hljs-string,
 .hljs-doctag {
@@ -185,25 +223,25 @@ body,
 .hljs-title,
 .hljs-section,
 .hljs-function {
-  color: #184f95;
+  color: #3c86aa;
 }
 :root[data-mode="dark"] .hljs-title,
 :root[data-mode="dark"] .hljs-section,
 :root[data-mode="dark"] .hljs-function {
-  color: #8ab4f8;
+  color: var(--pi-blue);
 }
 .hljs-number,
 .hljs-attr,
 .hljs-variable {
-  color: #9333ea;
+  color: #996c14;
 }
 :root[data-mode="dark"] .hljs-number,
 :root[data-mode="dark"] .hljs-attr,
 :root[data-mode="dark"] .hljs-variable {
-  color: #c4b5fd;
+  color: var(--pi-gold);
 }
 
-/* Kinetic 3-dot loader */
+/* Kinetic 3-dot loader cycling Pi tri-color dots */
 @keyframes pic-dot-bounce {
   0%,
   80%,
@@ -218,16 +256,18 @@ body,
 }
 
 .pic-dot {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 9999px;
-  background: var(--accent);
+  background: var(--pi-coral);
   animation: pic-dot-bounce 1.2s infinite ease-in-out;
 }
 .pic-dot:nth-child(2) {
+  background: var(--pi-blue);
   animation-delay: 0.16s;
 }
 .pic-dot:nth-child(3) {
+  background: var(--pi-gold);
   animation-delay: 0.32s;
 }
 

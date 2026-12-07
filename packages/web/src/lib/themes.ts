@@ -3,15 +3,15 @@ import type { AppSettings, ThemeMode, ThemeScheme } from "@pic/protocol";
 export const BUILTIN_THEMES: ThemeScheme[] = [
   {
     id: "claude",
-    name: "Claude (Default)",
+    name: "Pi Claude (Default)",
     builtin: true,
-    accent: "#d97757",
-    canvasLight: "#ffffff",
-    canvasDark: "#191919",
-    textLight: "#161616",
-    textDark: "#fdfdfd",
-    codeLight: "#fafafa",
-    codeDark: "#212121",
+    accent: "#e07667",
+    canvasLight: "#fcfbfa",
+    canvasDark: "#1f1e1c",
+    textLight: "#1f1d1b",
+    textDark: "#faf8f6",
+    codeLight: "#f7f4f1",
+    codeDark: "#1b1a18",
     edges: "highlight",
   },
   {

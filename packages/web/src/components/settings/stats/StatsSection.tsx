@@ -43,8 +43,8 @@ export function StatsSection() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
-          className="inline-flex rounded-lg p-0.5 text-[12px]"
-          style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
+          className="inline-flex rounded-full p-0.5 text-[12px]"
+          style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-1)" }}
         >
           {(
             [
@@ -58,10 +58,11 @@ export function StatsSection() {
               key={r.id}
               type="button"
               onClick={() => setRange(r.id)}
-              className="rounded-md px-3 py-1 font-medium"
+              className="rounded-full px-3.5 py-1 font-medium transition-all"
               style={{
-                background: range === r.id ? "var(--bg-overlay)" : "transparent",
+                background: range === r.id ? "var(--bg-surface-1)" : "transparent",
                 color: range === r.id ? "var(--text-primary)" : "var(--text-secondary)",
+                boxShadow: range === r.id ? "0 1px 2px rgba(0,0,0,0.06)" : undefined,
               }}
             >
               {r.label}
@@ -72,7 +73,7 @@ export function StatsSection() {
         <button
           type="button"
           onClick={() => void loadStats()}
-          className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px]"
+          className="macos-pill-btn flex items-center gap-1.5 px-3 py-1 text-[12px] hover:bg-[var(--hover-bg)]"
           style={{ border: "1px solid var(--border-2)" }}
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -87,32 +88,41 @@ export function StatsSection() {
             label: msg.settings.stats.totalTokens,
             value: (report?.summary.totalTokens ?? 0).toLocaleString(),
             sub: `In ${(report?.summary.inputTokens ?? 0).toLocaleString()} / Out ${(report?.summary.outputTokens ?? 0).toLocaleString()}`,
+            dot: "var(--pi-coral)",
           },
           {
             label: msg.settings.stats.cacheHitRate,
             value: `${((report?.summary.cacheHitRate ?? 0) * 100).toFixed(1)}%`,
             sub: `${(report?.summary.cacheReadTokens ?? 0).toLocaleString()} cached`,
+            dot: "var(--pi-blue)",
           },
           {
             label: msg.settings.stats.totalCost,
             value: `$${(report?.summary.totalCostUsd ?? 0).toFixed(3)}`,
             sub: `${report?.summary.totalSessions ?? 0} sessions`,
+            dot: "var(--pi-gold)",
           },
           {
             label: msg.settings.stats.toolCalls,
             value: (report?.summary.totalToolCalls ?? 0).toLocaleString(),
             sub: `${((1 - (report?.summary.toolErrorRate ?? 0)) * 100).toFixed(1)}% success`,
+            dot: "var(--status-online)",
           },
         ].map((kpi) => (
           <div
             key={kpi.label}
-            className="rounded-xl p-3.5"
-            style={{ background: "var(--bg-surface-1)", border: "1px solid var(--border-1)" }}
+            className="rounded-[16px] p-4"
+            style={{
+              background: "var(--bg-surface-1)",
+              border: "1px solid var(--border-1)",
+              boxShadow: "var(--shadow-card)",
+            }}
           >
-            <div className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-              {kpi.label}
+            <div className="flex items-center gap-1.5 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+              <span className="h-2 w-2 rounded-full" style={{ background: kpi.dot }} />
+              <span>{kpi.label}</span>
             </div>
-            <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums">
+            <div className="mt-1.5 font-mono text-[20px] font-semibold tabular-nums">
               {kpi.value}
             </div>
             <div className="mt-0.5 text-[11px]" style={{ color: "var(--text-secondary)" }}>
@@ -137,9 +147,9 @@ export function StatsSection() {
                 <div
                   key={d.date}
                   title={`${d.date}: ${d.tokens.toLocaleString()} tokens, ${d.toolCalls} tools`}
-                  className="h-4 w-4 rounded-sm"
+                  className="h-4 w-4 rounded-[4px]"
                   style={{
-                    background: "var(--accent)",
+                    background: "var(--pi-coral)",
                     opacity,
                   }}
                 />
@@ -161,16 +171,17 @@ export function StatsSection() {
                 contentStyle={{
                   background: "var(--bg-overlay)",
                   border: "1px solid var(--border-2)",
-                  borderRadius: 8,
+                  borderRadius: 12,
                   fontSize: 12,
                 }}
               />
               <Area
                 type="monotone"
                 dataKey="total"
-                stroke="#d97757"
-                fill="#d97757"
-                fillOpacity={0.22}
+                stroke="#e07667"
+                strokeWidth={2}
+                fill="#f09082"
+                fillOpacity={0.28}
               />
             </AreaChart>
           </ResponsiveContainer>
@@ -190,11 +201,11 @@ export function StatsSection() {
                   contentStyle={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
-                    borderRadius: 8,
+                    borderRadius: 12,
                     fontSize: 12,
                   }}
                 />
-                <Bar dataKey="tokens" fill="#d97757" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="tokens" fill="#4d9abf" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -203,7 +214,7 @@ export function StatsSection() {
             {(report?.modelBreakdown ?? []).map((m) => (
               <div
                 key={`${m.provider}/${m.model}`}
-                className="flex items-center justify-between rounded-lg px-3 py-2"
+                className="flex items-center justify-between rounded-xl px-3 py-2"
                 style={{ background: "var(--bg-surface-2)" }}
               >
                 <span className="truncate font-mono">

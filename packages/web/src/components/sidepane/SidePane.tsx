@@ -137,12 +137,14 @@ export function SidePane() {
 
   return (
     <aside
-      className="hairline-l flex h-full w-[380px] shrink-0 flex-col overflow-hidden"
-      style={{ background: "var(--bg-sidebar)" }}
+      className="macos-floating-panel flex h-full w-[380px] shrink-0 flex-col overflow-hidden"
     >
       {/* Header Tabs */}
-      <div className="hairline-b flex h-10 shrink-0 items-center justify-between px-3">
-        <div className="flex items-center gap-1">
+      <div className="hairline-b flex h-11 shrink-0 items-center justify-between px-3">
+        <div
+          className="flex items-center gap-0.5 rounded-full p-0.5"
+          style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-1)" }}
+        >
           {(
             [
               { id: "git", label: msg.sidepane.git },
@@ -155,10 +157,11 @@ export function SidePane() {
               key={item.id}
               type="button"
               onClick={() => setOpen(true, item.id)}
-              className="rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors"
+              className="rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-all"
               style={{
-                background: tab === item.id ? "var(--bg-surface-2)" : "transparent",
+                background: tab === item.id ? "var(--bg-surface-1)" : "transparent",
                 color: tab === item.id ? "var(--text-primary)" : "var(--text-secondary)",
+                boxShadow: tab === item.id ? "0 1px 2px rgba(0,0,0,0.06)" : undefined,
               }}
             >
               {item.label}
@@ -168,7 +171,7 @@ export function SidePane() {
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="rounded-md p-1 hover:bg-[var(--hover-bg)]"
+          className="rounded-full p-1.5 transition-colors hover:bg-[var(--hover-bg)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <X className="h-4 w-4" />
