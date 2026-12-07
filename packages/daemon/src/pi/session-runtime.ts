@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import type {
+  ChatMessage,
   ExtensionUiRequest,
   ExtensionUiResponse,
   ImageContent,
@@ -30,6 +32,7 @@ export interface ManagedSession {
   workspaceId?: string;
   remoteDeviceId?: string;
   sessionFile?: string;
+  name?: string;
   rpc: PiRpcProcess;
   isStreaming: boolean;
   pendingDialogs: Map<string, ExtensionUiRequest>;
@@ -79,6 +82,9 @@ export class PiSessionRuntime {
         existing.isRunning = active.isStreaming;
         existing.workspaceId = active.workspaceId ?? existing.workspaceId;
         existing.remoteDeviceId = active.remoteDeviceId ?? existing.remoteDeviceId;
+        if (active.name && !existing.name) {
+          existing.name = active.name;
+        }
       } else {
         byId.set(active.id, {
           id: active.id,
@@ -86,6 +92,7 @@ export class PiSessionRuntime {
           cwd: active.cwd,
           workspaceId: active.workspaceId,
           remoteDeviceId: active.remoteDeviceId,
+          name: active.name,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
           messageCount: 0,
@@ -131,17 +138,69 @@ export class PiSessionRuntime {
   }> {
     if (params.sessionId && this.sessions.has(params.sessionId)) {
       const existing = this.sessions.get(params.sessionId)!;
-      const state = await existing.rpc.getState();
-      const transcript =
-        state.sessionFile || existing.sessionFile
-          ? parseSessionTranscript((state.sessionFile || existing.sessionFile)!)
-          : null;
-      return {
-        sessionId: existing.id,
-        state,
-        transcript,
-        pendingDialogs: Array.from(existing.pendingDialogs.values()),
-      };
+      if (existing.rpc.isAlive) {
+        const state = await existing.rpc.getState();
+        const filePath = state.sessionFile || existing.sessionFile;
+        let transcript: ParsedTranscript | null = null;
+        if (filePath && fs.existsSync(filePath)) {
+          try {
+            transcript = parseSessionTranscript(filePath);
+          } catch {
+            transcript = null;
+          }
+        }
+        if (!transcript || transcript.messages.length === 0) {
+          const liveMsgs = await existing.rpc.getMessages().catch(() => ({ messages: [] }));
+          const messages = (liveMsgs.messages as Array<Record<string, unknown>>)
+            .filter((m) => m && String(m.role ?? "") !== "system")
+            .map((m, idx) => ({
+              id: typeof m.id === "string" ? m.id : `live-${idx}`,
+              role: (String(m.role ?? "assistant") as ChatMessage["role"]) || "assistant",
+              timestamp: typeof m.timestamp === "number" ? m.timestamp : Date.now(),
+              content: (m.content as ChatMessage["content"]) ?? "",
+              provider: typeof m.provider === "string" ? m.provider : undefined,
+              model: typeof m.model === "string" ? m.model : undefined,
+              thinkingLevel: typeof m.thinkingLevel === "string" ? (m.thinkingLevel as ThinkingLevel) : undefined,
+              toolCallId: typeof m.toolCallId === "string" ? m.toolCallId : undefined,
+              toolName: typeof m.toolName === "string" ? m.toolName : undefined,
+              isError: typeof m.isError === "boolean" ? m.isError : undefined,
+            }));
+          if (messages.length > 0) {
+            const stats = await existing.rpc.getSessionStats().catch(() => null);
+            transcript = {
+              sessionId: existing.id,
+              filePath: filePath || "",
+              cwd: existing.cwd,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+              name: state.sessionName || existing.name,
+              messages,
+              tree: [],
+              leafId: null,
+              stats: stats ?? {
+                userMessages: messages.filter((m) => m.role === "user").length,
+                assistantMessages: messages.filter((m) => m.role === "assistant").length,
+                toolCalls: 0,
+                toolResults: 0,
+                totalMessages: messages.length,
+                cost: 0,
+              },
+            };
+          }
+        }
+        const resolvedName = state.sessionName || existing.name || transcript?.name;
+        if (resolvedName) {
+          existing.name = resolvedName;
+          state.sessionName = resolvedName;
+        }
+        return {
+          sessionId: existing.id,
+          state,
+          transcript,
+          pendingDialogs: Array.from(existing.pendingDialogs.values()),
+        };
+      }
+      this.sessions.delete(params.sessionId);
     }
 
     const ws = params.workspaceId ? this.options.resolveWorkspace?.(params.workspaceId) : undefined;
@@ -150,7 +209,10 @@ export class PiSessionRuntime {
     const sessionId = params.sessionId || crypto.randomUUID();
 
     const piArgs = ["--mode", "rpc"];
-    if (params.sessionFile) {
+    const canResumeFile = Boolean(
+      params.sessionFile && (remoteDeviceId || fs.existsSync(params.sessionFile)),
+    );
+    if (canResumeFile && params.sessionFile) {
       piArgs.push("--session", params.sessionFile);
     } else {
       piArgs.push("--session-id", sessionId);
@@ -192,6 +254,7 @@ export class PiSessionRuntime {
       workspaceId: params.workspaceId,
       remoteDeviceId,
       sessionFile: params.sessionFile,
+      name: params.name,
       rpc,
       isStreaming: false,
       pendingDialogs: new Map(),
@@ -219,6 +282,9 @@ export class PiSessionRuntime {
     if (state.sessionFile) {
       managed.sessionFile = state.sessionFile;
     }
+    if (state.sessionName) {
+      managed.name = state.sessionName;
+    }
     if (state.sessionId && state.sessionId !== managed.id) {
       this.sessions.delete(managed.id);
       managed.id = state.sessionId;
@@ -226,7 +292,7 @@ export class PiSessionRuntime {
     }
 
     let transcript: ParsedTranscript | null = null;
-    if (managed.sessionFile) {
+    if (managed.sessionFile && fs.existsSync(managed.sessionFile)) {
       try {
         transcript = parseSessionTranscript(managed.sessionFile);
       } catch {
@@ -313,7 +379,9 @@ export class PiSessionRuntime {
   }
 
   async setSessionName(sessionId: string, name: string): Promise<void> {
-    await this.getActiveSession(sessionId).rpc.setSessionName(name);
+    const s = this.getActiveSession(sessionId);
+    s.name = name;
+    await s.rpc.setSessionName(name);
   }
 
   async respondExtensionUi(sessionId: string, response: ExtensionUiResponse): Promise<void> {
@@ -340,6 +408,8 @@ export class PiSessionRuntime {
       managed.isStreaming = true;
     } else if (evt.type === "agent_settled") {
       managed.isStreaming = false;
+    } else if (evt.type === "session_info_changed" && typeof evt.name === "string") {
+      managed.name = evt.name;
     } else if (evt.type === "extension_ui_request") {
       const req = evt as unknown as ExtensionUiRequest;
       if (

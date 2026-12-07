@@ -132,7 +132,7 @@ export function buildRemoteShellExecArgs(
   if (device.kind === "wsl") {
     return {
       command: "wsl.exe",
-      args: ["-d", device.distro, "--", "sh", "-lc", remoteCommand],
+      args: ["-d", device.distro, "--cd", "~", "--", "sh", "-lc", remoteCommand],
     };
   }
   if (device.kind === "ssh") {
@@ -165,19 +165,20 @@ export function buildRemotePiSpawnSpec(
 ): PiRpcSpawnSpec {
   const piBin = device.remotePiPath || "pi";
   const quotedArgs = piArgs.map(quotePosixShellArg).join(" ");
-  const expandedCwd =
-    cwd === "~"
-      ? "$HOME"
-      : cwd.startsWith("~/")
-        ? `"$HOME/${cwd.slice(2).replace(/"/g, '\\"')}"`
-        : quotePosixShellArg(cwd);
+  const trimmedCwd = cwd.trim();
+  const cdCmd =
+    !trimmedCwd || trimmedCwd === "~"
+      ? "cd"
+      : trimmedCwd.startsWith("~/")
+        ? `cd && cd ${quotePosixShellArg(trimmedCwd.slice(2))}`
+        : `cd ${quotePosixShellArg(trimmedCwd)}`;
   // Load user login/interactive PATH hints (nvm/npm-global) before launching pi --mode rpc
-  const remoteScript = `export PATH="$HOME/.npm-global/bin:$HOME/.local/bin:/usr/local/bin:$PATH"; [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1 || true; cd ${expandedCwd} && exec ${quotePosixShellArg(piBin)} ${quotedArgs}`;
+  const remoteScript = `export PATH="$HOME/.npm-global/bin:$HOME/.local/bin:/usr/local/bin:$PATH"; [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1 || true; ${cdCmd} && exec ${quotePosixShellArg(piBin)} ${quotedArgs}`;
 
   if (device.kind === "wsl") {
     return {
       command: "wsl.exe",
-      args: ["-d", device.distro, "--", "sh", "-lc", remoteScript],
+      args: ["-d", device.distro, "--cd", "~", "--", "sh", "-lc", remoteScript],
     };
   }
   if (device.kind === "ssh") {
@@ -343,15 +344,15 @@ export class RemoteDevicesService {
     dirPath?: string,
   ): Promise<{ currentPath: string; entries: DirectoryEntry[] }> {
     const target = dirPath?.trim() || "~";
-    const resolvedTarget =
+    const cdCmd =
       target === "~"
-        ? `"$HOME"`
+        ? "cd"
         : target.startsWith("~/")
-          ? `"$HOME/${target.slice(2).replace(/"/g, '\\"')}"`
-          : quotePosixShellArg(target);
+          ? `cd && cd ${quotePosixShellArg(target.slice(2))}`
+          : `cd ${quotePosixShellArg(target)}`;
 
-    // Emit resolved pwd on line 1, then type\tname per entry
-    const script = `TARGET=${resolvedTarget}; cd "$TARGET" && pwd && ls -1ApL | head -n 200`;
+    // Emit resolved pwd on line 1, then entry names per line
+    const script = `${cdCmd} && pwd && ls -1ApL | head -n 200`;
     const { stdout } = await this.execOnDevice(deviceId, script);
     const lines = stdout.split(/\r?\n/);
     const currentPath = (lines[0] ?? target).trim();

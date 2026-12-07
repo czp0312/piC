@@ -191,6 +191,9 @@ export class ConfigStore {
     const merged = AppSettingsSchema.parse({
       ...current,
       ...patch,
+      modelRoles: patch.modelRoles
+        ? { ...current.modelRoles, ...patch.modelRoles }
+        : current.modelRoles,
       browserControl: patch.browserControl
         ? { ...current.browserControl, ...patch.browserControl }
         : current.browserControl,

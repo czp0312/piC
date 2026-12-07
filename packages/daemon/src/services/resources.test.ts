@@ -68,5 +68,42 @@ describe("ResourceService", () => {
     expect(hooksState.discoveredExtensions.some((e) => e.managedByPic && e.events.includes("tool_call"))).toBe(
       true,
     );
+
+    const projectDir = path.join(root, "proj");
+    fs.mkdirSync(projectDir, { recursive: true });
+    const savedSubs = res.saveSubagents(
+      [
+        {
+          id: "sub-global",
+          name: "Global Helper",
+          description: "Global custom model subagent",
+          scope: "user",
+          model: "magpie/group/ds-flash",
+          thinkingLevel: "low",
+          tools: ["read", "grep"],
+          systemPrompt: "Explore fast",
+          includeAgentsMd: true,
+          color: "#4d9abf",
+        },
+        {
+          id: "sub-proj",
+          name: "Repo Specialist",
+          description: "Project scoped subagent",
+          scope: "project",
+          model: "magpie/group/gpt-sol",
+          thinkingLevel: "high",
+          tools: ["read", "edit", "bash"],
+          systemPrompt: "Fix bugs carefully",
+          includeAgentsMd: true,
+          color: "#f09082",
+        },
+      ],
+      projectDir,
+    );
+    expect(savedSubs).toHaveLength(2);
+    expect(res.listSubagents()).toHaveLength(1);
+    expect(res.listSubagents(projectDir).find((s) => s.id === "sub-proj")?.model).toBe(
+      "magpie/group/gpt-sol",
+    );
   });
 });

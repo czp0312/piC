@@ -39,6 +39,15 @@ export class StatsService {
 
     const cutoffMs = this.computeCutoffMs(range);
 
+    const now = new Date();
+    const todayUtcMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const todayIso = new Date(todayUtcMs).toISOString().slice(0, 10);
+    const weekdayFromMon = (new Date(todayUtcMs).getUTCDay() + 6) % 7;
+    const thisMondayMs = todayUtcMs - weekdayFromMon * 86_400_000;
+    const yearFromMs = thisMondayMs - 52 * 7 * 86_400_000;
+    const yearFromIso = new Date(yearFromMs).toISOString().slice(0, 10);
+    const fileScanCutoffMs = cutoffMs > 0 ? Math.min(cutoffMs, yearFromMs) : 0;
+
     let totalMessages = 0;
     let totalInput = 0;
     let totalOutput = 0;
@@ -62,6 +71,16 @@ export class StatsService {
         toolCalls: number;
       }
     >();
+    const yearMap = new Map<
+      string,
+      {
+        date: string;
+        tokens: number;
+        messages: number;
+        cost: number;
+        toolCalls: number;
+      }
+    >();
     const modelMap = new Map<
       string,
       { model: string; provider: string; tokens: number; cost: number; messages: number }
@@ -78,8 +97,8 @@ export class StatsService {
       } catch {
         continue;
       }
-      if (cutoffMs > 0 && stat.mtimeMs < cutoffMs) {
-        // Fast skip files untouched before cutoff
+      if (fileScanCutoffMs > 0 && stat.mtimeMs < fileScanCutoffMs) {
+        // Fast skip files untouched before cutoff / 53-week window
         continue;
       }
 
@@ -88,6 +107,20 @@ export class StatsService {
 
       for (const ev of parsed.dayEvents) {
         const tsMs = Date.parse(ev.date);
+        if (tsMs >= yearFromMs) {
+          const yd = yearMap.get(ev.date) ?? {
+            date: ev.date,
+            tokens: 0,
+            messages: 0,
+            cost: 0,
+            toolCalls: 0,
+          };
+          yd.tokens += ev.tokens;
+          yd.messages += ev.messages;
+          yd.cost += ev.cost;
+          yearMap.set(ev.date, yd);
+        }
+
         if (cutoffMs > 0 && tsMs < cutoffMs) continue;
         fileMatched = true;
 
@@ -135,6 +168,18 @@ export class StatsService {
 
       for (const tv of parsed.toolEvents) {
         const tsMs = Date.parse(tv.date);
+        if (tsMs >= yearFromMs) {
+          const yd = yearMap.get(tv.date) ?? {
+            date: tv.date,
+            tokens: 0,
+            messages: 0,
+            cost: 0,
+            toolCalls: 0,
+          };
+          yd.toolCalls += 1;
+          yearMap.set(tv.date, yd);
+        }
+
         if (cutoffMs > 0 && tsMs < cutoffMs) continue;
         fileMatched = true;
         totalToolCalls += 1;
@@ -178,6 +223,7 @@ export class StatsService {
     const toolErrorRate = totalToolCalls > 0 ? totalToolErrors / totalToolCalls : 0;
 
     const sortedDays = Array.from(dailyMap.values()).toSorted((a, b) => a.date.localeCompare(b.date));
+    const sortedYearDays = Array.from(yearMap.values()).toSorted((a, b) => a.date.localeCompare(b.date));
 
     return {
       range,
@@ -200,8 +246,14 @@ export class StatsService {
         date: d.date,
         tokens: d.tokens,
         messages: d.messages,
+        cost: d.cost,
         toolCalls: d.toolCalls,
       })),
+      yearHeatmap: {
+        from: yearFromIso,
+        to: todayIso,
+        days: sortedYearDays,
+      },
       dailyTrend: sortedDays.map((d) => ({
         date: d.date,
         input: d.input,

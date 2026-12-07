@@ -6,6 +6,7 @@ import { ConfigStore } from "../config-store.js";
 import {
   RemoteDevicesService,
   buildRemotePiSpawnSpec,
+  buildRemoteShellExecArgs,
   decodePossiblyUtf16Buffer,
   parseSshConfigText,
   parseWslListOutput,
@@ -58,15 +59,22 @@ Host *
       },
     ]);
 
+    const wslShellSpec = buildRemoteShellExecArgs(
+      { id: "d1", name: "Ubuntu", kind: "wsl", distro: "Ubuntu-24.04", remotePiPath: "pi", remoteCwd: "~" },
+      "cd && pwd",
+    );
+    expect(wslShellSpec.command).toBe("wsl.exe");
+    expect(wslShellSpec.args.slice(0, 6)).toEqual(["-d", "Ubuntu-24.04", "--cd", "~", "--", "sh"]);
+
     const wslSpec = buildRemotePiSpawnSpec(
       { id: "d1", name: "Ubuntu", kind: "wsl", distro: "Ubuntu-24.04", remotePiPath: "pi", remoteCwd: "~" },
       "/home/user/repo",
       ["--mode", "rpc"],
     );
     expect(wslSpec.command).toBe("wsl.exe");
-    expect(wslSpec.args.slice(0, 4)).toEqual(["-d", "Ubuntu-24.04", "--", "sh"]);
-    expect(wslSpec.args[5]).toContain("'/home/user/repo'");
-    expect(wslSpec.args[5]).toContain("'--mode' 'rpc'");
+    expect(wslSpec.args.slice(0, 6)).toEqual(["-d", "Ubuntu-24.04", "--cd", "~", "--", "sh"]);
+    expect(wslSpec.args[7]).toContain("'/home/user/repo'");
+    expect(wslSpec.args[7]).toContain("'--mode' 'rpc'");
 
     const root = makeTempDir();
     const store = new ConfigStore(path.join(root, "pic-data"));

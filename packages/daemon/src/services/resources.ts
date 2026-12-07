@@ -1,14 +1,16 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type {
-  CommandTemplate,
-  HookRule,
-  MemoryEntry,
-  SkillEntry,
-  SubagentProfile,
+import {
+  SubagentProfileSchema,
+  type CommandTemplate,
+  type HookRule,
+  type MemoryEntry,
+  type SkillEntry,
+  type SubagentProfile,
 } from "@pic/protocol";
 import type { ConfigStore } from "../config-store.js";
+import { readJsonFileSafe, writeJsonFileAtomic } from "../pi/pi-config.js";
 
 export type PersonalizationFileKind = "AGENTS.md" | "SYSTEM.md" | "APPEND_SYSTEM.md";
 
@@ -494,12 +496,43 @@ ${Array.from(new Set(enabledRules.map((r) => r.event)))
     fs.writeFileSync(targetFile, code, "utf8");
   }
 
-  // --- Subagents ---
-  listSubagents(): SubagentProfile[] {
-    return this.store.getSubagents();
+  // --- Subagents (Global + Project-scoped) ---
+  private projectSubagentsPath(projectDir: string): string {
+    return path.join(projectDir, ".pi", "subagents.json");
   }
 
-  saveSubagents(profiles: SubagentProfile[]): SubagentProfile[] {
-    return this.store.saveSubagents(profiles);
+  listSubagents(projectDir?: string): SubagentProfile[] {
+    const userList = this.store.getSubagents().map((s) => ({ ...s, scope: "user" as const }));
+    if (!projectDir) return userList;
+
+    const projFile = this.projectSubagentsPath(projectDir);
+    const raw = readJsonFileSafe<unknown[]>(projFile, []);
+    const projectList = Array.isArray(raw)
+      ? raw
+          .map((item) => SubagentProfileSchema.safeParse(item))
+          .filter((r): r is { success: true; data: SubagentProfile } => r.success)
+          .map((r) => ({ ...r.data, scope: "project" as const }))
+      : [];
+    return [...userList, ...projectList];
+  }
+
+  saveSubagents(profiles: SubagentProfile[], projectDir?: string): SubagentProfile[] {
+    const userProfiles = profiles
+      .filter((p) => p.scope !== "project")
+      .map((p) => ({ ...p, scope: "user" as const }));
+    this.store.saveSubagents(userProfiles);
+
+    if (projectDir) {
+      const projProfiles = profiles
+        .filter((p) => p.scope === "project")
+        .map((p) => SubagentProfileSchema.parse({ ...p, scope: "project" }));
+      const projFile = this.projectSubagentsPath(projectDir);
+      if (projProfiles.length > 0) {
+        writeJsonFileAtomic(projFile, projProfiles);
+      } else if (fs.existsSync(projFile)) {
+        fs.unlinkSync(projFile);
+      }
+    }
+    return this.listSubagents(projectDir);
   }
 }

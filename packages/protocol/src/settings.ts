@@ -68,6 +68,16 @@ export const AboutLinksSettingsSchema = z.object({
 });
 export type AboutLinksSettings = z.infer<typeof AboutLinksSettingsSchema>;
 
+export const ModelRolesSettingsSchema = z.object({
+  titleModel: z.string().default(""),
+  imageGenModel: z.string().default(""),
+  imageGenTimeoutMin: z.number().int().min(1).max(60).default(5),
+  compactModel: z.string().default(""),
+  fastModel: z.string().default(""),
+  subagentDefaultModel: z.string().default(""),
+});
+export type ModelRolesSettings = z.infer<typeof ModelRolesSettingsSchema>;
+
 export const AppSettingsSchema = z.object({
   locale: LocalePreferenceSchema.default("system"),
   themeMode: ThemeModeSchema.default("system"),
@@ -84,6 +94,14 @@ export const AppSettingsSchema = z.object({
   closeToTray: z.boolean().default(false),
   notificationsEnabled: z.boolean().default(true),
   memoryEnabled: z.boolean().default(true),
+  modelRoles: ModelRolesSettingsSchema.default({
+    titleModel: "",
+    imageGenModel: "",
+    imageGenTimeoutMin: 5,
+    compactModel: "",
+    fastModel: "",
+    subagentDefaultModel: "",
+  }),
   browserControl: BrowserControlSettingsSchema.default({
     enabled: false,
     cdpUrl: "http://127.0.0.1:9222",
@@ -273,9 +291,25 @@ export const UsageStatsReportSchema = z.object({
       date: z.string(),
       tokens: z.number(),
       messages: z.number(),
+      cost: z.number().default(0),
       toolCalls: z.number(),
     }),
   ),
+  yearHeatmap: z
+    .object({
+      from: z.string(),
+      to: z.string(),
+      days: z.array(
+        z.object({
+          date: z.string(),
+          tokens: z.number(),
+          messages: z.number(),
+          cost: z.number().default(0),
+          toolCalls: z.number(),
+        }),
+      ),
+    })
+    .optional(),
   dailyTrend: z.array(
     z.object({
       date: z.string(),

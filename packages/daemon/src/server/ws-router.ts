@@ -24,7 +24,9 @@ import type { ConfigStore } from "../config-store.js";
 import { checkPiHealth } from "../pi/cli-locator.js";
 import type { MarketplaceService } from "../pi/marketplace.js";
 import {
+  generateTitleWithPi,
   installPiPackage,
+  listAvailablePiModels,
   listInstalledPackages,
   listPiMcpRuntime,
   removePiPackage,
@@ -473,6 +475,15 @@ export class DaemonServer {
         return s.piConfig.getModelsConfig();
       case "models.saveCustomConfig":
         return s.piConfig.saveModelsConfig((p.config as PiModelsConfig) || { providers: {} });
+      case "models.listAvailable": {
+        const models = await listAvailablePiModels({
+          customBinaryPath: appSettings.piBinaryPath,
+          agentDir: s.piConfig.dir,
+          config: s.piConfig,
+          forceRefresh: Boolean(p.forceRefresh),
+        });
+        return { models };
+      }
 
       // --- Workspaces & Unified Directory / Git ---
       case "workspace.list":
@@ -614,6 +625,39 @@ export class DaemonServer {
       case "pi.setSessionName":
         await s.runtime.setSessionName(String(p.sessionId), String(p.name ?? ""));
         return { ok: true };
+      case "session.generateTitle": {
+        const roleModel = appSettings.modelRoles?.titleModel ?? "";
+        if (roleModel === "off") {
+          return { skipped: true };
+        }
+        const sessionId = typeof p.sessionId === "string" ? p.sessionId : "";
+        let modelSpec = roleModel.trim();
+        if (!modelSpec && sessionId) {
+          try {
+            const st = await s.runtime.getActiveSession(sessionId).rpc.getState();
+            if (st.model?.provider && st.model?.id) {
+              modelSpec = `${st.model.provider}/${st.model.id}`;
+            }
+          } catch {
+            // Fall back cleanly to Pi's default configured model
+          }
+        }
+        const title = await generateTitleWithPi({
+          userPrompt: String(p.userPrompt ?? ""),
+          assistantReply: typeof p.assistantReply === "string" ? p.assistantReply : undefined,
+          model: modelSpec || undefined,
+          customBinaryPath: appSettings.piBinaryPath,
+          agentDir: s.piConfig.dir,
+        });
+        if (sessionId && title) {
+          try {
+            await s.runtime.setSessionName(sessionId, title);
+          } catch {
+            // Session might have closed before title generation finished
+          }
+        }
+        return { title };
+      }
       case "pi.respondExtensionUi":
         await s.runtime.respondExtensionUi(
           String(p.sessionId),
@@ -739,9 +783,12 @@ export class DaemonServer {
       case "resources.saveHooks":
         return s.resources.saveHookRules((p.rules as HookRule[]) || []);
       case "resources.listSubagents":
-        return s.resources.listSubagents();
+        return s.resources.listSubagents(p.projectDir as string | undefined);
       case "resources.saveSubagents":
-        return s.resources.saveSubagents((p.profiles as SubagentProfile[]) || []);
+        return s.resources.saveSubagents(
+          (p.profiles as SubagentProfile[]) || [],
+          p.projectDir as string | undefined,
+        );
 
       // --- Stats ---
       case "stats.getReport":

@@ -79,5 +79,8 @@ describe("StatsService", () => {
     expect(report.modelBreakdown).toHaveLength(1);
     expect(report.toolBreakdown.map((t) => t.toolName)).toContain("bash");
     expect(report.heatmap[0]?.date).toBe(today);
+    expect(report.heatmap[0]?.cost).toBeCloseTo(0.015);
+    expect(report.yearHeatmap?.to).toBe(today);
+    expect(report.yearHeatmap?.days.find((d) => d.date === today)?.toolCalls).toBe(2);
   });
 });
