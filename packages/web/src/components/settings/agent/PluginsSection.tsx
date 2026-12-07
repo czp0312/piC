@@ -1,0 +1,491 @@
+import { useEffect, useState } from "react";
+import {
+  Download,
+  ExternalLink,
+  Loader2,
+  Package,
+  RefreshCw,
+  Search,
+  Trash2,
+} from "lucide-react";
+import type { InstalledPackageInfo, MarketplacePackage, PackageCategory } from "@pic/protocol";
+import { useAppStore } from "../../../stores/appStore.js";
+import { SettingsCard } from "../../common/BrandMark.js";
+
+const BUILTIN_EXTENSIONS = [
+  { id: "builtin:mcp", label: "MCP Client (builtin:mcp)" },
+  { id: "builtin:codemode", label: "Codemode Sandbox (builtin:codemode)" },
+  { id: "builtin:tool-search", label: "Deferred Tool Search (builtin:tool-search)" },
+  { id: "builtin:llama.cpp", label: "Local llama.cpp (builtin:llama.cpp)" },
+];
+
+export function PluginsSection() {
+  const msg = useAppStore((s) => s.messages);
+  const piSettings = useAppStore((s) => s.piSettings);
+  const updatePiSettings = useAppStore((s) => s.updatePiSettings);
+  const workspaces = useAppStore((s) => s.workspaces);
+  const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const rpc = useAppStore((s) => s.rpc);
+  const pushToast = useAppStore((s) => s.pushToast);
+
+  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
+
+  const [tab, setTab] = useState<"installed" | "marketplace">("marketplace");
+  const [installed, setInstalled] = useState<InstalledPackageInfo[]>([]);
+  const [manualSource, setManualSource] = useState("");
+  const [installLocal, setInstallLocal] = useState(false);
+
+  // Marketplace state
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<PackageCategory>("all");
+  const [sort, setSort] = useState<"downloads" | "recent" | "name">("downloads");
+  const [catalog, setCatalog] = useState<MarketplacePackage[]>([]);
+  const [catalogSource, setCatalogSource] = useState<string>("pi.dev");
+  const [loadingMarket, setLoadingMarket] = useState(false);
+  const [busyPkg, setBusyPkg] = useState<string | null>(null);
+
+  async function loadInstalled() {
+    const list = await rpc<InstalledPackageInfo[]>("packages.listInstalled", {
+      projectDir: activeWs?.hostKind === "local" ? activeWs.path : undefined,
+    }).catch(() => []);
+    setInstalled(list);
+  }
+
+  async function loadMarketplace(forceRefresh = false) {
+    setLoadingMarket(true);
+    try {
+      const res = await rpc<{
+        packages: MarketplacePackage[];
+        total: number;
+        source: string;
+      }>(
+        "packages.searchMarketplace",
+        {
+          query,
+          category,
+          sort,
+          forceRefresh,
+          projectDir: activeWs?.hostKind === "local" ? activeWs.path : undefined,
+        },
+        25_000,
+      );
+      setCatalog(res.packages);
+      setCatalogSource(res.source);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : "Failed to load pi.dev/packages", "error");
+    } finally {
+      setLoadingMarket(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadInstalled();
+  }, [activeWs?.id]);
+
+  useEffect(() => {
+    if (tab === "marketplace") {
+      void loadMarketplace(false);
+    }
+  }, [tab, category, sort]);
+
+  async function handleInstall(source: string) {
+    setBusyPkg(source);
+    try {
+      const res = await rpc<{ exitCode: number; stdout: string; stderr: string }>(
+        "packages.install",
+        {
+          source,
+          local: installLocal,
+          projectDir: activeWs?.hostKind === "local" ? activeWs.path : undefined,
+        },
+        120_000,
+      );
+      if (res.exitCode !== 0) {
+        pushToast(res.stderr || "Install failed", "error");
+      } else {
+        pushToast(`Installed ${source}`, "info");
+        await loadInstalled();
+        await loadMarketplace(false);
+      }
+    } finally {
+      setBusyPkg(null);
+    }
+  }
+
+  async function handleRemove(source: string, isLocal = false) {
+    setBusyPkg(source);
+    try {
+      const res = await rpc<{ exitCode: number; stderr: string }>(
+        "packages.remove",
+        {
+          source,
+          local: isLocal,
+          projectDir: activeWs?.hostKind === "local" ? activeWs.path : undefined,
+        },
+        60_000,
+      );
+      if (res.exitCode !== 0) {
+        pushToast(res.stderr || "Remove failed", "error");
+      } else {
+        pushToast(`Removed ${source}`, "info");
+        await loadInstalled();
+        await loadMarketplace(false);
+      }
+    } finally {
+      setBusyPkg(null);
+    }
+  }
+
+  const disabledBuiltins = new Set(
+    (piSettings.extensions ?? [])
+      .filter((e) => e.startsWith("-builtin:"))
+      .map((e) => e.slice(1)),
+  );
+
+  function toggleBuiltin(id: string) {
+    const current = [...(piSettings.extensions ?? [])].filter(
+      (e) => e !== id && e !== `-${id}` && e !== `+${id}`,
+    );
+    if (!disabledBuiltins.has(id)) {
+      current.push(`-${id}`);
+    }
+    void updatePiSettings({ extensions: current });
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          className="inline-flex rounded-lg p-0.5 text-[12px]"
+          style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
+        >
+          <button
+            type="button"
+            onClick={() => setTab("marketplace")}
+            className="rounded-md px-3 py-1 font-medium"
+            style={{
+              background: tab === "marketplace" ? "var(--bg-overlay)" : "transparent",
+              color: tab === "marketplace" ? "var(--text-primary)" : "var(--text-secondary)",
+            }}
+          >
+            {msg.settings.plugins.marketplaceTab}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("installed")}
+            className="rounded-md px-3 py-1 font-medium"
+            style={{
+              background: tab === "installed" ? "var(--bg-overlay)" : "transparent",
+              color: tab === "installed" ? "var(--text-primary)" : "var(--text-secondary)",
+            }}
+          >
+            {msg.settings.plugins.installedTab} ({installed.length})
+          </button>
+        </div>
+
+        {tab === "installed" && (
+          <button
+            type="button"
+            onClick={async () => {
+              setBusyPkg("__update_all__");
+              try {
+                await rpc("packages.update", {}, 120_000);
+                pushToast("Updated Pi packages", "info");
+                await loadInstalled();
+              } finally {
+                setBusyPkg(null);
+              }
+            }}
+            className="flex items-center gap-1 rounded-lg px-3 py-1.5 text-[12px]"
+            style={{ border: "1px solid var(--border-2)" }}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${busyPkg === "__update_all__" ? "animate-spin" : ""}`} />
+            <span>{msg.settings.plugins.updateAll}</span>
+          </button>
+        )}
+      </div>
+
+      {tab === "installed" ? (
+        <>
+          <SettingsCard title={msg.settings.plugins.manualInstall}>
+            <div className="flex flex-wrap gap-2">
+              <input
+                value={manualSource}
+                onChange={(e) => setManualSource(e.target.value)}
+                placeholder="npm:@scope/pkg, git:github.com/user/repo, or ./local-ext"
+                className="min-w-[240px] flex-1 rounded-lg px-3 py-1.5 font-mono text-[12px] outline-none"
+                style={{
+                  background: "var(--bg-input)",
+                  border: "1px solid var(--border-2)",
+                  color: "var(--text-primary)",
+                }}
+              />
+              <label className="flex items-center gap-1.5 text-[12px]" style={{ color: "var(--text-secondary)" }}>
+                <input
+                  type="checkbox"
+                  checked={installLocal}
+                  onChange={(e) => setInstallLocal(e.target.checked)}
+                />
+                <span>{msg.settings.plugins.scopeProject}</span>
+              </label>
+              <button
+                type="button"
+                disabled={!manualSource.trim() || Boolean(busyPkg)}
+                onClick={() => void handleInstall(manualSource.trim())}
+                className="rounded-lg px-3.5 py-1.5 text-[12px] font-medium disabled:opacity-50"
+                style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+              >
+                {msg.settings.plugins.install}
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2">
+              {installed.length === 0 ? (
+                <div className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
+                  No Pi packages installed yet. Browse the Marketplace tab to install extensions, skills, themes, or prompts.
+                </div>
+              ) : (
+                installed.map((pkg) => (
+                  <div
+                    key={`${pkg.scope}:${pkg.source}`}
+                    className="flex items-center justify-between rounded-xl px-3 py-2 text-[12px]"
+                    style={{ background: "var(--bg-surface-2)" }}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 font-semibold">
+                        <Package className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+                        <span className="truncate">{pkg.name}</span>
+                        <span className="rounded px-1.5 py-0.5 text-[10px]" style={{ background: "var(--bg-overlay)" }}>
+                          {pkg.scope} · {pkg.kind}
+                        </span>
+                      </div>
+                      <div className="truncate font-mono text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                        {pkg.source}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyPkg === pkg.source}
+                      onClick={() => void handleRemove(pkg.source, pkg.scope === "project")}
+                      className="rounded p-1.5"
+                      style={{ color: "var(--status-error)" }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </SettingsCard>
+
+          <SettingsCard title={msg.settings.plugins.builtinTitle}>
+            <div className="flex flex-wrap gap-2">
+              {BUILTIN_EXTENSIONS.map((b) => {
+                const enabled = !disabledBuiltins.has(b.id);
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => toggleBuiltin(b.id)}
+                    className="rounded-lg px-3 py-1.5 text-[12px] font-medium"
+                    style={{
+                      background: enabled ? "var(--accent-tint)" : "var(--bg-surface-2)",
+                      border: `1px solid ${enabled ? "var(--accent)" : "var(--border-1)"}`,
+                      color: enabled ? "var(--accent)" : "var(--text-secondary)",
+                    }}
+                  >
+                    {b.label}
+                  </button>
+                );
+              })}
+            </div>
+          </SettingsCard>
+        </>
+      ) : (
+        <SettingsCard
+          title="Pi Package Catalog (https://pi.dev/packages)"
+          description={`Source: ${catalogSource} · ${catalog.length} packages`}
+          actions={
+            <button
+              type="button"
+              onClick={() => void loadMarketplace(true)}
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px]"
+              style={{ border: "1px solid var(--border-2)" }}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingMarket ? "animate-spin" : ""}`} />
+              <span>{msg.settings.plugins.refresh}</span>
+            </button>
+          }
+        >
+          {/* Search + Sort + Category Filter */}
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div
+              className="flex min-w-[200px] flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5"
+              style={{ background: "var(--bg-input)", border: "1px solid var(--border-2)" }}
+            >
+              <Search className="h-3.5 w-3.5" style={{ color: "var(--text-tertiary)" }} />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void loadMarketplace(false);
+                }}
+                placeholder={msg.settings.plugins.searchPlaceholder}
+                className="w-full bg-transparent text-[13px] outline-none"
+                style={{ color: "var(--text-primary)" }}
+              />
+            </div>
+
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as "downloads" | "recent" | "name")}
+              className="rounded-lg px-3 py-1.5 text-[12px] outline-none"
+              style={{
+                background: "var(--bg-input)",
+                border: "1px solid var(--border-2)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <option value="downloads">{msg.settings.plugins.sortDownloads}</option>
+              <option value="recent">{msg.settings.plugins.sortRecent}</option>
+              <option value="name">{msg.settings.plugins.sortName}</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => void loadMarketplace(false)}
+              className="rounded-lg px-3 py-1.5 text-[12px] font-medium"
+              style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+            >
+              Search
+            </button>
+          </div>
+
+          <div className="mb-4 flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: "all", label: msg.settings.plugins.catAll },
+                { id: "extension", label: msg.settings.plugins.catExtension },
+                { id: "skill", label: msg.settings.plugins.catSkill },
+                { id: "theme", label: msg.settings.plugins.catTheme },
+                { id: "prompt", label: msg.settings.plugins.catPrompt },
+                { id: "package", label: msg.settings.plugins.catPackage },
+              ] as const
+            ).map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategory(cat.id)}
+                className="rounded-full px-3 py-1 text-[11px] font-medium"
+                style={{
+                  background: category === cat.id ? "var(--accent)" : "var(--bg-surface-2)",
+                  color: category === cat.id ? "var(--accent-text)" : "var(--text-secondary)",
+                }}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+
+          {loadingMarket ? (
+            <div className="flex h-40 items-center justify-center gap-2 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>{msg.common.loading}</span>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {catalog.slice(0, 60).map((pkg) => {
+                const npmSource = `npm:${pkg.name}`;
+                const busy = busyPkg === npmSource || busyPkg === pkg.installSource;
+                return (
+                  <div
+                    key={pkg.name}
+                    className="flex flex-col justify-between rounded-xl p-3.5"
+                    style={{
+                      background: "var(--bg-surface-2)",
+                      border: "0.5px solid var(--border-1)",
+                    }}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="truncate font-mono text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                          {pkg.name}
+                        </span>
+                        <div className="flex shrink-0 gap-1">
+                          {pkg.types.map((t) => (
+                            <span
+                              key={t}
+                              className="rounded px-1.5 py-0.5 text-[10px] capitalize"
+                              style={{ background: "var(--bg-overlay)", color: "var(--text-secondary)" }}
+                            >
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <p className="mt-1.5 line-clamp-2 text-[12px]" style={{ color: "var(--text-secondary)" }}>
+                        {pkg.description || "Pi community package"}
+                      </p>
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between gap-2 pt-2 text-[11px]" style={{ borderTop: "0.5px solid var(--divider)" }}>
+                      <div className="flex items-center gap-2 truncate" style={{ color: "var(--text-tertiary)" }}>
+                        <span>{pkg.author || "community"}</span>
+                        <span>·</span>
+                        <span>{pkg.downloadsLabel || `${pkg.downloads.toLocaleString()}/mo`}</span>
+                        {pkg.dateLabel && (
+                          <>
+                            <span>·</span>
+                            <span>{pkg.dateLabel}</span>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <a
+                          href={pkg.repoUrl || pkg.piDevUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded p-1 hover:bg-[var(--hover-bg)]"
+                          style={{ color: "var(--text-secondary)" }}
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                        {pkg.installed ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRemove(pkg.installSource || npmSource)}
+                            className="rounded-lg px-2.5 py-1 font-medium"
+                            style={{
+                              background: "var(--bg-overlay)",
+                              border: "1px solid var(--border-2)",
+                              color: "var(--status-error)",
+                            }}
+                          >
+                            {busy ? "..." : msg.settings.plugins.remove}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleInstall(npmSource)}
+                            className="flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium"
+                            style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+                          >
+                            <Download className="h-3 w-3" />
+                            <span>{busy ? "..." : msg.settings.plugins.install}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </SettingsCard>
+      )}
+    </div>
+  );
+}
