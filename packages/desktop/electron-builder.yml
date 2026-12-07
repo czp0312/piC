@@ -1,0 +1,26 @@
+appId: dev.pic.client
+productName: piC
+directories:
+  output: release
+files:
+  - dist/**/*
+  - package.json
+extraResources:
+  - from: ../web/dist
+    to: web-dist
+  - from: ../daemon/dist
+    to: daemon-dist
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+mac:
+  target:
+    - dmg
+linux:
+  target:
+    - AppImage
