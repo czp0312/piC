@@ -1,0 +1,307 @@
+import { z } from "zod";
+
+export const LocalePreferenceSchema = z.enum(["system", "zh-CN", "en-US"]);
+export type LocalePreference = z.infer<typeof LocalePreferenceSchema>;
+
+export const ThemeModeSchema = z.enum(["system", "light", "dark"]);
+export type ThemeMode = z.infer<typeof ThemeModeSchema>;
+
+export const ThemeEdgesSchema = z.enum(["highlight", "surface"]);
+export type ThemeEdges = z.infer<typeof ThemeEdgesSchema>;
+
+export const ThemeSchemeSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  builtin: z.boolean().default(false),
+  accent: z.string(),
+  canvasLight: z.string(),
+  canvasDark: z.string(),
+  textLight: z.string(),
+  textDark: z.string(),
+  codeLight: z.string(),
+  codeDark: z.string(),
+  edges: ThemeEdgesSchema.default("highlight"),
+});
+export type ThemeScheme = z.infer<typeof ThemeSchemeSchema>;
+
+export const BrowserControlSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  cdpUrl: z.string().default("http://127.0.0.1:9222"),
+  allowInsecureCerts: z.boolean().default(false),
+  preferHeadless: z.boolean().default(false),
+});
+export type BrowserControlSettings = z.infer<typeof BrowserControlSettingsSchema>;
+
+export const ComputerControlSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  confirmationPolicy: z.enum(["always_ask", "destructive_only", "trusted"]).default("always_ask"),
+  captureScale: z.number().min(0.5).max(2).default(1),
+});
+export type ComputerControlSettings = z.infer<typeof ComputerControlSettingsSchema>;
+
+export const MobileAccessSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  listenLan: z.boolean().default(false),
+  port: z.number().int().min(1024).max(65535).default(6789),
+  relayUrl: z.string().default(""),
+  requirePassword: z.boolean().default(true),
+  hasPassword: z.boolean().default(false),
+});
+export type MobileAccessSettings = z.infer<typeof MobileAccessSettingsSchema>;
+
+export const AboutLinksSettingsSchema = z.object({
+  githubUrl: z.string().default("https://github.com/earendil-works/pi"),
+  docsUrl: z.string().default("https://pi.dev"),
+  communityLinks: z
+    .array(
+      z.object({
+        label: z.string(),
+        url: z.string(),
+        kind: z.enum(["discord", "wechat", "qq", "telegram", "github", "web"]).default("web"),
+      }),
+    )
+    .default([
+      { label: "Pi Community & Packages", url: "https://pi.dev/packages", kind: "web" },
+      { label: "Pi GitHub Discussions", url: "https://github.com/earendil-works/pi", kind: "github" },
+    ]),
+});
+export type AboutLinksSettings = z.infer<typeof AboutLinksSettingsSchema>;
+
+export const AppSettingsSchema = z.object({
+  locale: LocalePreferenceSchema.default("system"),
+  themeMode: ThemeModeSchema.default("system"),
+  themeId: z.string().default("claude"),
+  customThemes: z.array(ThemeSchemeSchema).default([]),
+  fontScale: z.number().min(0.85).max(1.3).default(1),
+  codeFontSize: z.number().min(11).max(20).default(13),
+  showLineNumbers: z.boolean().default(true),
+  wrapCodeLines: z.boolean().default(false),
+  motion: z.enum(["full", "reduced"]).default("full"),
+  homeLayout: z.enum(["studio", "classic"]).default("studio"),
+  piBinaryPath: z.string().default(""),
+  defaultWorkspace: z.string().default(""),
+  closeToTray: z.boolean().default(false),
+  notificationsEnabled: z.boolean().default(true),
+  memoryEnabled: z.boolean().default(true),
+  browserControl: BrowserControlSettingsSchema.default({
+    enabled: false,
+    cdpUrl: "http://127.0.0.1:9222",
+    allowInsecureCerts: false,
+    preferHeadless: false,
+  }),
+  computerControl: ComputerControlSettingsSchema.default({
+    enabled: false,
+    confirmationPolicy: "always_ask",
+    captureScale: 1,
+  }),
+  mobileAccess: MobileAccessSettingsSchema.default({
+    enabled: false,
+    listenLan: false,
+    port: 6789,
+    relayUrl: "",
+    requirePassword: true,
+    hasPassword: false,
+  }),
+  aboutLinks: AboutLinksSettingsSchema.default({
+    githubUrl: "https://github.com/earendil-works/pi",
+    docsUrl: "https://pi.dev",
+    communityLinks: [
+      { label: "Pi Community & Packages", url: "https://pi.dev/packages", kind: "web" },
+      { label: "Pi GitHub Discussions", url: "https://github.com/earendil-works/pi", kind: "github" },
+    ],
+  }),
+});
+export type AppSettings = z.infer<typeof AppSettingsSchema>;
+
+export const WorkspaceHostKindSchema = z.enum(["local", "ssh", "wsl", "docker"]);
+export type WorkspaceHostKind = z.infer<typeof WorkspaceHostKindSchema>;
+
+export const RemoteConnectionStatusSchema = z.enum(["online", "connecting", "offline", "error"]);
+export type RemoteConnectionStatus = z.infer<typeof RemoteConnectionStatusSchema>;
+
+export const WorkspaceEntrySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  path: z.string(),
+  hostKind: WorkspaceHostKindSchema.default("local"),
+  remoteDeviceId: z.string().optional(),
+  deviceLabel: z.string().optional(),
+  pinned: z.boolean().default(false),
+  lastOpenedAt: z.string(),
+  trusted: z.boolean().default(true),
+});
+export type WorkspaceEntry = z.infer<typeof WorkspaceEntrySchema>;
+
+export const RemoteDeviceRuntimeStatusSchema = z.object({
+  deviceId: z.string(),
+  status: RemoteConnectionStatusSchema,
+  piVersion: z.string().optional(),
+  error: z.string().optional(),
+  checkedAt: z.string(),
+});
+export type RemoteDeviceRuntimeStatus = z.infer<typeof RemoteDeviceRuntimeStatusSchema>;
+
+export const DirectoryEntrySchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  isDirectory: z.boolean(),
+  size: z.number().optional(),
+});
+export type DirectoryEntry = z.infer<typeof DirectoryEntrySchema>;
+
+export const RemoteDeviceProfileSchema = z.discriminatedUnion("kind", [
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    kind: z.literal("ssh"),
+    host: z.string(),
+    port: z.number().int().min(1).max(65535).default(22),
+    username: z.string().optional(),
+    identityFile: z.string().optional(),
+    remotePiPath: z.string().default("pi"),
+    remoteCwd: z.string().default("~"),
+  }),
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    kind: z.literal("wsl"),
+    distro: z.string(),
+    remotePiPath: z.string().default("pi"),
+    remoteCwd: z.string().default("~"),
+  }),
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    kind: z.literal("docker"),
+    containerOrImage: z.string(),
+    mode: z.enum(["exec", "run"]).default("exec"),
+    workdir: z.string().default("/workspace"),
+    mountHostCwd: z.boolean().default(true),
+    remotePiPath: z.string().default("pi"),
+  }),
+]);
+export type RemoteDeviceProfile = z.infer<typeof RemoteDeviceProfileSchema>;
+
+export const ShortcutBindingSchema = z.object({
+  commandId: z.string(),
+  labelKey: z.string(),
+  keys: z.string(),
+  defaultKeys: z.string(),
+  scope: z.enum(["global", "chat", "navigation"]),
+});
+export type ShortcutBinding = z.infer<typeof ShortcutBindingSchema>;
+
+export const SubagentProfileSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().default(""),
+  scope: z.enum(["user", "project"]).default("user"),
+  model: z.string().optional(),
+  thinkingLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
+  tools: z.array(z.string()).default(["read", "grep", "find", "ls"]),
+  systemPrompt: z.string().default(""),
+  includeAgentsMd: z.boolean().default(true),
+  color: z.string().default("#d97757"),
+});
+export type SubagentProfile = z.infer<typeof SubagentProfileSchema>;
+
+export const HookRuleSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  enabled: z.boolean().default(true),
+  event: z.enum(["tool_call", "tool_result", "before_agent_start", "session_start", "turn_end"]),
+  matcher: z.string().default("*"),
+  action: z.enum(["confirm", "block", "notify", "shell"]),
+  payload: z.string().default(""),
+});
+export type HookRule = z.infer<typeof HookRuleSchema>;
+
+export const SkillEntrySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  scope: z.enum(["user", "project", "agents", "package"]),
+  filePath: z.string(),
+  dirPath: z.string(),
+  disableModelInvocation: z.boolean().default(false),
+  license: z.string().optional(),
+  content: z.string().optional(),
+});
+export type SkillEntry = z.infer<typeof SkillEntrySchema>;
+
+export const CommandTemplateSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().default(""),
+  argumentHint: z.string().optional(),
+  scope: z.enum(["user", "project"]),
+  filePath: z.string(),
+  body: z.string(),
+});
+export type CommandTemplate = z.infer<typeof CommandTemplateSchema>;
+
+export const MemoryEntrySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  scope: z.enum(["user", "project"]),
+  filePath: z.string(),
+  content: z.string(),
+  updatedAt: z.string(),
+});
+export type MemoryEntry = z.infer<typeof MemoryEntrySchema>;
+
+export const UsageStatsReportSchema = z.object({
+  range: z.enum(["7d", "30d", "90d", "all"]),
+  generatedAt: z.string(),
+  summary: z.object({
+    totalSessions: z.number(),
+    totalMessages: z.number(),
+    totalTokens: z.number(),
+    inputTokens: z.number(),
+    outputTokens: z.number(),
+    cacheReadTokens: z.number(),
+    cacheWriteTokens: z.number(),
+    cacheHitRate: z.number(),
+    totalCostUsd: z.number(),
+    totalToolCalls: z.number(),
+    toolErrorRate: z.number(),
+    activeDays: z.number(),
+  }),
+  heatmap: z.array(
+    z.object({
+      date: z.string(),
+      tokens: z.number(),
+      messages: z.number(),
+      toolCalls: z.number(),
+    }),
+  ),
+  dailyTrend: z.array(
+    z.object({
+      date: z.string(),
+      input: z.number(),
+      output: z.number(),
+      cacheRead: z.number(),
+      total: z.number(),
+      cost: z.number(),
+    }),
+  ),
+  modelBreakdown: z.array(
+    z.object({
+      model: z.string(),
+      provider: z.string(),
+      tokens: z.number(),
+      cost: z.number(),
+      messages: z.number(),
+    }),
+  ),
+  toolBreakdown: z.array(
+    z.object({
+      toolName: z.string(),
+      calls: z.number(),
+      errors: z.number(),
+      successRate: z.number(),
+      avgDurationMs: z.number(),
+    }),
+  ),
+});
+export type UsageStatsReport = z.infer<typeof UsageStatsReportSchema>;
