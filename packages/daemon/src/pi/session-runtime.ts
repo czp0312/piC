@@ -93,7 +93,11 @@ export class PiSessionRuntime {
         sessionId: string,
         patch: { permissionMode?: PermissionMode; workflowMode?: WorkflowMode },
       ) => { permissionMode: PermissionMode; workflowMode: WorkflowMode };
+      removeSessionMode?: (sessionId: string) => void;
       getDefaultModes?: () => { permissionMode: PermissionMode; workflowMode: WorkflowMode };
+      getDaemonUrl?: () => string;
+      getDaemonToken?: () => string;
+      getBotsFilePath?: () => string;
     },
   ) {}
 
@@ -388,6 +392,9 @@ export class PiSessionRuntime {
           "pi CLI is not installed or not found on PATH. Configure piBinaryPath or install @earendil-works/pi-coding-agent.",
         );
       }
+      const daemonUrl = this.options.getDaemonUrl?.();
+      const daemonToken = this.options.getDaemonToken?.();
+      const botsFile = this.options.getBotsFilePath?.();
       spec = {
         command: exe.command,
         args: [...exe.baseArgs, ...piArgs],
@@ -396,6 +403,11 @@ export class PiSessionRuntime {
           PI_CODING_AGENT_DIR: this.options.agentDir,
           PIC_SESSION_ID: sessionId,
           ...(modesFile ? { PIC_MODES_FILE: modesFile } : {}),
+          ...(daemonUrl ? { PIC_DAEMON_URL: daemonUrl } : {}),
+          ...(daemonToken ? { PIC_DAEMON_TOKEN: daemonToken } : {}),
+          ...(botsFile ? { PIC_BOTS_FILE: botsFile } : {}),
+          ...(resolvedBotId ? { PIC_BOT_ID: resolvedBotId } : {}),
+          PIC_BOT_DELEGATION_DEPTH: "0",
         },
       };
     }
@@ -1046,7 +1058,14 @@ export class PiSessionRuntime {
     appendSystemPromptPath?: string;
     name?: string;
     timeoutMs?: number;
+    noSession?: boolean;
+    botId?: string;
+    delegationDepth?: number;
+    signal?: AbortSignal;
   }): Promise<{ sessionId: string; sessionFile?: string; outputText: string }> {
+    if (params.signal?.aborted) {
+      throw new Error("Headless task execution aborted");
+    }
     const exe = await resolvePiExecutable(this.options.getPiBinaryPath?.());
     if (!exe) {
       throw new Error("pi CLI is not installed or not found on PATH.");
@@ -1061,10 +1080,18 @@ export class PiSessionRuntime {
     const permissionMode = params.permissionMode ?? "full";
     this.options.saveSessionMode?.(sessionId, { permissionMode, workflowMode: "default" });
     const modesFile = this.options.getSessionModesPath?.();
+    const daemonUrl = this.options.getDaemonUrl?.();
+    const daemonToken = this.options.getDaemonToken?.();
+    const botsFile = this.options.getBotsFilePath?.();
 
-    const piArgs = ["--mode", "rpc", "--session-id", sessionId];
-    if (params.name) {
-      piArgs.push("--name", params.name);
+    const piArgs = ["--mode", "rpc"];
+    if (params.noSession) {
+      piArgs.push("--no-session");
+    } else {
+      piArgs.push("--session-id", sessionId);
+      if (params.name) {
+        piArgs.push("--name", params.name);
+      }
     }
     if (params.appendSystemPromptPath && fs.existsSync(params.appendSystemPromptPath)) {
       piArgs.push("--append-system-prompt", params.appendSystemPromptPath);
@@ -1078,6 +1105,11 @@ export class PiSessionRuntime {
         PI_CODING_AGENT_DIR: this.options.agentDir,
         PIC_SESSION_ID: sessionId,
         ...(modesFile ? { PIC_MODES_FILE: modesFile } : {}),
+        ...(daemonUrl ? { PIC_DAEMON_URL: daemonUrl } : {}),
+        ...(daemonToken ? { PIC_DAEMON_TOKEN: daemonToken } : {}),
+        ...(botsFile ? { PIC_BOTS_FILE: botsFile } : {}),
+        ...(params.botId ? { PIC_BOT_ID: params.botId } : {}),
+        PIC_BOT_DELEGATION_DEPTH: String(params.delegationDepth ?? 0),
       },
     });
 
@@ -1107,8 +1139,14 @@ export class PiSessionRuntime {
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
           cleanup();
-          reject(new Error(`Scheduled task execution timed out after ${Math.round(timeoutMs / 1000)}s`));
+          reject(new Error(`Headless task execution timed out after ${Math.round(timeoutMs / 1000)}s`));
         }, timeoutMs);
+
+        const onAbort = () => {
+          cleanup();
+          void rpc.shutdown().catch(() => undefined);
+          reject(new Error("Headless task execution aborted"));
+        };
 
         const unsubEvent = rpc.onEvent((evt) => {
           if (evt.type === "message_end" && evt.message && typeof evt.message === "object") {
@@ -1136,15 +1174,24 @@ export class PiSessionRuntime {
             resolve();
           } else {
             const stderrLine = rpc.lastStderr.trim().split(/\r?\n/)[0] || `code=${code}`;
-            reject(new Error(`Scheduled run exited unexpectedly (${stderrLine})`));
+            reject(new Error(`Headless run exited unexpectedly (${stderrLine})`));
           }
         });
 
         const cleanup = () => {
           clearTimeout(timer);
+          params.signal?.removeEventListener("abort", onAbort);
           unsubEvent();
           unsubExit();
         };
+
+        if (params.signal) {
+          if (params.signal.aborted) {
+            onAbort();
+            return;
+          }
+          params.signal.addEventListener("abort", onAbort, { once: true });
+        }
 
         void rpc.prompt(params.prompt).catch((err) => {
           cleanup();
@@ -1159,6 +1206,9 @@ export class PiSessionRuntime {
       };
     } finally {
       await rpc.shutdown().catch(() => undefined);
+      if (params.noSession) {
+        this.options.removeSessionMode?.(sessionId);
+      }
     }
   }
 

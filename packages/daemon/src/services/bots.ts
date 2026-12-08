@@ -14,6 +14,17 @@ import {
 import type { ConfigStore } from "../config-store.js";
 import type { PiSessionRuntime } from "../pi/session-runtime.js";
 
+export const MAX_BOT_DELEGATION_DEPTH = 2;
+
+export interface BotDelegationResult {
+  botId: string;
+  botName: string;
+  sessionId: string;
+  sessionFile?: string;
+  cwd: string;
+  outputText: string;
+}
+
 export class BotService {
   private readonly listeners = new Set<(bots: BotProfile[]) => void>();
 
@@ -40,6 +51,24 @@ export class BotService {
 
   getBot(botId: string): BotProfile | undefined {
     return this.store.getBots().find((b) => b.id === botId);
+  }
+
+  findBotByNameOrId(ref: string): { bot?: BotProfile; ambiguous?: BotProfile[] } {
+    const cleaned = ref.trim().replace(/^@+/, "").trim();
+    if (!cleaned) return {};
+    const bots = this.store.getBots();
+    const byId = bots.find((b) => b.id === cleaned);
+    if (byId) return { bot: byId };
+
+    const needle = cleaned.toLowerCase();
+    const exactName = bots.filter((b) => b.name.trim().toLowerCase() === needle);
+    if (exactName.length === 1) return { bot: exactName[0] };
+    if (exactName.length > 1) return { ambiguous: exactName };
+
+    const partial = bots.filter((b) => b.name.trim().toLowerCase().includes(needle));
+    if (partial.length === 1) return { bot: partial[0] };
+    if (partial.length > 1) return { ambiguous: partial };
+    return {};
   }
 
   findBotIdBySessionId(sessionId: string): string | undefined {
@@ -279,6 +308,8 @@ export class BotService {
     ];
     if (bot.role.trim()) {
       lines.push("", "## Role Instructions", bot.role.trim());
+    } else if (bot.delegationNote.trim()) {
+      lines.push("", "## Role Instructions", bot.delegationNote.trim());
     }
     const activeSkills = bot.skills.filter((s) => s.enabled);
     if (activeSkills.length > 0) {
@@ -306,7 +337,7 @@ export class BotService {
       }
     }
 
-    if (lines.length <= 1 && !bot.role.trim()) {
+    if (lines.length <= 1 && !bot.role.trim() && !bot.delegationNote.trim()) {
       return undefined;
     }
     fs.mkdirSync(path.dirname(promptPath), { recursive: true });
@@ -370,5 +401,112 @@ export class BotService {
     this.store.saveBots(nextBots);
     this.emitChanged(nextBots);
     return opened;
+  }
+
+  async delegateTask(params: {
+    botRef: string;
+    task: string;
+    context?: string;
+    cwd?: string;
+    callerCwd?: string;
+    parentSessionId?: string;
+    callerBotId?: string;
+    depth?: number;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }): Promise<BotDelegationResult> {
+    const depth = Number.isFinite(params.depth) ? Math.max(0, Math.floor(params.depth!)) : 0;
+    if (depth >= MAX_BOT_DELEGATION_DEPTH) {
+      throw new Error(
+        `Maximum Bot delegation depth (${MAX_BOT_DELEGATION_DEPTH}) reached. Handle this subtask directly.`,
+      );
+    }
+
+    const task = params.task.trim();
+    if (!task) {
+      throw new Error("Delegated task instructions cannot be empty.");
+    }
+
+    const { bot, ambiguous } = this.findBotByNameOrId(params.botRef);
+    if (ambiguous && ambiguous.length > 0) {
+      const names = ambiguous.map((b) => `${b.name} (${b.id})`).join(", ");
+      throw new Error(`Ambiguous Bot reference "${params.botRef}". Matching Bots: ${names}`);
+    }
+    if (!bot) {
+      const available = this.listBots()
+        .map((b) => b.name)
+        .join(", ");
+      throw new Error(
+        `Bot not found: "${params.botRef}".${available ? ` Available Bots: ${available}` : ""}`,
+      );
+    }
+
+    if (params.callerBotId && params.callerBotId === bot.id) {
+      throw new Error(`Cannot delegate to yourself (${bot.name}). Handle the task directly.`);
+    }
+
+    const promptFile = this.writeBotPromptFile(bot);
+    const botWorkspace = bot.workspaceId ? this.resolveWorkspace(bot.workspaceId) : undefined;
+    const botWorkspacePath =
+      botWorkspace && !botWorkspace.remoteDeviceId && fs.existsSync(botWorkspace.path)
+        ? botWorkspace.path
+        : undefined;
+    const callerCwd =
+      params.callerCwd && fs.existsSync(params.callerCwd)
+        ? path.resolve(params.callerCwd)
+        : undefined;
+    const candidateExplicitCwd = params.cwd?.trim()
+      ? path.isAbsolute(params.cwd.trim())
+        ? path.resolve(params.cwd.trim())
+        : path.resolve(callerCwd || process.cwd(), params.cwd.trim())
+      : undefined;
+    const explicitCwd =
+      candidateExplicitCwd && fs.existsSync(candidateExplicitCwd) ? candidateExplicitCwd : undefined;
+    const resolvedCwd =
+      explicitCwd || botWorkspacePath || callerCwd || this.store.getScratchpadDir();
+
+    const parentMode = params.parentSessionId
+      ? this.store.getSessionMode(params.parentSessionId)
+      : undefined;
+    const parentRestrictsWrite =
+      parentMode?.permissionMode === "read-only" || parentMode?.workflowMode === "plan";
+    const effectivePermissionMode: PermissionMode = parentRestrictsWrite
+      ? "read-only"
+      : (bot.permissionMode ?? parentMode?.permissionMode ?? "auto");
+
+    const sections: string[] = [
+      "You are handling a delegated subtask requested from another piC conversation.",
+      "Complete the task thoroughly using your role, skills, and memories, and provide a clear, self-contained final response for the caller.",
+      "",
+      "## Delegated Task",
+      task,
+    ];
+    if (params.context?.trim()) {
+      sections.push("", "## Additional Context", params.context.trim());
+    }
+
+    const res = await this.runtime.runHeadlessPrompt({
+      cwd: resolvedCwd,
+      prompt: sections.join("\n"),
+      model: bot.model,
+      thinkingLevel: bot.thinkingLevel,
+      permissionMode: effectivePermissionMode,
+      appendSystemPromptPath: promptFile,
+      name: `Delegated · ${bot.name}`,
+      timeoutMs: params.timeoutMs ?? 300_000,
+      noSession: true,
+      botId: bot.id,
+      delegationDepth: depth + 1,
+      signal: params.signal,
+    });
+
+    return {
+      botId: bot.id,
+      botName: bot.name,
+      sessionId: res.sessionId,
+      sessionFile: res.sessionFile,
+      cwd: resolvedCwd,
+      outputText: res.outputText,
+    };
   }
 }

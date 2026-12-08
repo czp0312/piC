@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import os from "node:os";
@@ -199,6 +200,34 @@ export class DaemonServer {
     return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]" || hostname === "::1";
   }
 
+  private isLocalBearerTokenValid(req: IncomingMessage): boolean {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) return false;
+    const provided = Buffer.from(authHeader.slice("Bearer ".length).trim(), "utf8");
+    const expected = Buffer.from(this.services.store.sessionLocalToken, "utf8");
+    return provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
+  }
+
+  private async readJsonBody(req: IncomingMessage, maxBytes = 1024 * 1024): Promise<Record<string, unknown>> {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const chunk of req) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > maxBytes) {
+        throw new Error("Request body too large");
+      }
+      chunks.push(buf);
+    }
+    const raw = Buffer.concat(chunks).toString("utf8").trim();
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Request body must be a JSON object");
+    }
+    return parsed as Record<string, unknown>;
+  }
+
   private async handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!this.isAllowedHost(req)) {
       res.writeHead(403, { "Content-Type": "application/json" });
@@ -210,6 +239,87 @@ export class DaemonServer {
     if (url.pathname === "/api/health") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: true, service: "pic-daemon", version: this.services.version }));
+      return;
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/internal/bots/delegate") {
+      if (!this.isLocalBearerTokenValid(req)) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Unauthorized" }));
+        return;
+      }
+      const settings = this.services.store.getAppSettings();
+      if (settings.builtinPlugins?.["pic-bots"] === false) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Bots built-in plugin is disabled" }));
+        return;
+      }
+
+      let body: Record<string, unknown>;
+      try {
+        body = await this.readJsonBody(req);
+      } catch (err) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({ error: err instanceof Error ? err.message : "Invalid JSON body" }),
+        );
+        return;
+      }
+
+      const botRef = typeof body.bot === "string" ? body.bot : "";
+      const task = typeof body.task === "string" ? body.task : "";
+      if (!botRef.trim() || !task.trim()) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Both 'bot' and 'task' are required" }));
+        return;
+      }
+
+      const ac = new AbortController();
+      const onClose = () => {
+        if (!res.writableEnded) {
+          ac.abort();
+        }
+      };
+      res.on("close", onClose);
+
+      try {
+        const result = await this.services.bots.delegateTask({
+          botRef,
+          task,
+          context: typeof body.context === "string" ? body.context : undefined,
+          cwd: typeof body.cwd === "string" ? body.cwd : undefined,
+          callerCwd: typeof body.callerCwd === "string" ? body.callerCwd : undefined,
+          parentSessionId:
+            typeof body.parentSessionId === "string" ? body.parentSessionId : undefined,
+          callerBotId: typeof body.callerBotId === "string" ? body.callerBotId : undefined,
+          depth: typeof body.depth === "number" ? body.depth : undefined,
+          timeoutMs: typeof body.timeoutMs === "number" ? body.timeoutMs : undefined,
+          signal: ac.signal,
+        });
+        if (!res.writableEnded) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(result));
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const status =
+          message.includes("not found")
+            ? 404
+            : message.includes("Ambiguous") ||
+                message.includes("Cannot delegate") ||
+                message.includes("Maximum Bot delegation depth") ||
+                message.includes("cannot be empty")
+              ? 400
+              : ac.signal.aborted
+                ? 499
+                : 500;
+        if (!res.writableEnded) {
+          res.writeHead(status, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: message }));
+        }
+      } finally {
+        res.off("close", onClose);
+      }
       return;
     }
 

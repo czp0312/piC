@@ -394,8 +394,12 @@ export class ConfigStore {
     return validated;
   }
 
+  getBotsPath(): string {
+    return path.join(this.dataDir, "bots.json");
+  }
+
   getBots(): BotProfile[] {
-    const file = path.join(this.dataDir, "bots.json");
+    const file = this.getBotsPath();
     if (!fs.existsSync(file)) {
       const now = new Date().toISOString();
       const defaultAlly = BotProfileSchema.parse({
@@ -471,5 +475,13 @@ export class ConfigStore {
     all[sessionId] = next;
     writeJsonFileAtomic(this.getSessionModesPath(), all);
     return next;
+  }
+
+  removeSessionMode(sessionId: string): void {
+    const all = this.getSessionModes();
+    if (all[sessionId]) {
+      delete all[sessionId];
+      writeJsonFileAtomic(this.getSessionModesPath(), all);
+    }
   }
 }

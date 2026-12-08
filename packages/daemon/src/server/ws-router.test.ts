@@ -29,7 +29,32 @@ describe("DaemonServer HTTP & WS integration", () => {
     const fakePiCli = path.join(root, "fake-pi.mjs");
     fs.mkdirSync(agentDir, { recursive: true });
     fs.mkdirSync(projDir, { recursive: true });
-    fs.writeFileSync(fakePiCli, 'console.log("0.99.0");\n', "utf8");
+    fs.writeFileSync(
+      fakePiCli,
+      `import readline from "node:readline";
+if (process.argv.includes("--version")) {
+  console.log("0.99.0");
+  process.exit(0);
+}
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  const cmd = JSON.parse(trimmed);
+  if (cmd.type === "get_state") {
+    console.log(JSON.stringify({ type: "response", id: cmd.id, command: "get_state", success: true, data: { sessionId: "fake-sub-1", isStreaming: false, isCompacting: false } }));
+  } else if (cmd.type === "prompt") {
+    console.log(JSON.stringify({ type: "response", id: cmd.id, command: "prompt", success: true, data: { disposition: "started" } }));
+    const hasNoSession = process.argv.includes("--no-session");
+    const hasPromptFile = process.argv.includes("--append-system-prompt");
+    const reply = \`Ally reply | noSession=\${hasNoSession} | promptFile=\${hasPromptFile} | botId=\${process.env.PIC_BOT_ID} | depth=\${process.env.PIC_BOT_DELEGATION_DEPTH}\`;
+    console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: reply } }));
+    console.log(JSON.stringify({ type: "agent_settled" }));
+  }
+});
+`,
+      "utf8",
+    );
 
     const { server, port, store } = await startDaemon({
       dataDir,
@@ -83,6 +108,49 @@ describe("DaemonServer HTTP & WS integration", () => {
 
       const stats = await client.request<UsageStatsReport>("stats.getReport", { range: "30d" });
       expect(stats.summary.totalTokens).toBe(0);
+
+      // Internal Bot delegation endpoint enforces Bearer auth and runs independent subtask
+      const unauthRes = await fetch(`http://127.0.0.1:${port}/api/internal/bots/delegate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bot: "Ally", task: "Say hello" }),
+      });
+      expect(unauthRes.status).toBe(401);
+
+      store.updateAppSettings({ builtinPlugins: { "pic-bots": false } });
+      const disabledRes = await fetch(`http://127.0.0.1:${port}/api/internal/bots/delegate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${store.sessionLocalToken}`,
+        },
+        body: JSON.stringify({ bot: "Ally", task: "Say hello" }),
+      });
+      expect(disabledRes.status).toBe(403);
+      store.updateAppSettings({ builtinPlugins: { "pic-bots": true } });
+
+      const delegateRes = await fetch(`http://127.0.0.1:${port}/api/internal/bots/delegate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${store.sessionLocalToken}`,
+        },
+        body: JSON.stringify({ bot: "@ally", task: "Check workspace", callerCwd: projDir }),
+      });
+      expect(delegateRes.status).toBe(200);
+      const delegateJson = (await delegateRes.json()) as {
+        botId: string;
+        botName: string;
+        cwd: string;
+        outputText: string;
+      };
+      expect(delegateJson.botId).toBe("primary");
+      expect(delegateJson.botName).toBe("Ally");
+      expect(delegateJson.cwd).toBe(projDir);
+      expect(delegateJson.outputText).toContain("noSession=true");
+      expect(delegateJson.outputText).toContain("promptFile=true");
+      expect(delegateJson.outputText).toContain("botId=primary");
+      expect(delegateJson.outputText).toContain("depth=1");
 
       client.dispose();
     } finally {

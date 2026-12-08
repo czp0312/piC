@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from "react";
 import {
   AlertCircle,
+  Bot,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -146,6 +147,8 @@ export const ProcessColumn = memo(function ProcessColumn({
                       <AlertCircle className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--status-error)" }} />
                     ) : step.kind === "thinking" ? (
                       <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-tertiary)" }} />
+                    ) : step.title.startsWith("Bot · ") || step.title === "delegate_to_bot" ? (
+                      <Bot className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
                     ) : step.title === "bash" || step.title === "powershell" ? (
                       <Terminal className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-secondary)" }} />
                     ) : step.editDiff ? (

@@ -64,10 +64,24 @@ describe("ResourceService", () => {
     ]);
     const generatedHookPath = path.join(agentDir, "extensions", "pic-managed-hooks.ts");
     expect(fs.existsSync(generatedHookPath)).toBe(true);
+    const generatedSrc = fs.readFileSync(generatedHookPath, "utf8");
+    expect(generatedSrc).toContain('name: "delegate_to_bot"');
+    expect(generatedSrc).toContain("const BOTS_ENABLED = true;");
+    expect(generatedSrc).toContain("PIC_BOTS_FILE");
     const hooksState = res.getHooksState();
     expect(hooksState.discoveredExtensions.some((e) => e.managedByPic && e.events.includes("tool_call"))).toBe(
       true,
     );
+    expect(
+      hooksState.discoveredExtensions.some((e) => e.managedByPic && e.events.includes("before_agent_start")),
+    ).toBe(true);
+
+    // Disabling pic-bots flips BOTS_ENABLED to false in managed extension
+    store.updateAppSettings({ builtinPlugins: { "pic-bots": false } });
+    res.ensureManagedExtension();
+    expect(fs.readFileSync(generatedHookPath, "utf8")).toContain("const BOTS_ENABLED = false;");
+    store.updateAppSettings({ builtinPlugins: { "pic-bots": true } });
+    res.ensureManagedExtension();
 
     const projectDir = path.join(root, "proj");
     fs.mkdirSync(projectDir, { recursive: true });

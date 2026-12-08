@@ -81,6 +81,10 @@ export async function startDaemon(options: CreateDaemonOptions = {}): Promise<{
     getSessionModesPath: () => store.getSessionModesPath(),
     getSessionMode: (sid) => store.getSessionMode(sid),
     saveSessionMode: (sid, patch) => store.saveSessionMode(sid, patch),
+    removeSessionMode: (sid) => store.removeSessionMode(sid),
+    getDaemonUrl: () => `http://127.0.0.1:${listeningPort}`,
+    getDaemonToken: () => store.sessionLocalToken,
+    getBotsFilePath: () => store.getBotsPath(),
     getDefaultModes: () => {
       const s = store.getAppSettings();
       return {
@@ -97,6 +101,8 @@ export async function startDaemon(options: CreateDaemonOptions = {}): Promise<{
 
   const bots = new BotService(store, runtime, (id) => workspaces.getWorkspace(id));
   botsRef = bots;
+  // Ensure default built-in Bots (Ally) are persisted so managed Pi extensions can discover them immediately.
+  bots.listBots();
   const scheduler = new SchedulerService(store, runtime, {
     resolveWorkspace: (id) => workspaces.getWorkspace(id),
     getBot: (botId) => bots.getBot(botId),

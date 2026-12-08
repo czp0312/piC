@@ -216,12 +216,19 @@ const AssistantMessageView = memo(function AssistantMessageView({
           ? "error"
           : "done";
       const args = b.arguments ?? {};
+      const isBotDelegate = b.name === "delegate_to_bot";
+      const displayTitle =
+        isBotDelegate && typeof args.bot === "string" && args.bot.trim()
+          ? `Bot · ${args.bot.trim()}`
+          : b.name;
       const subtitle =
-        typeof args.path === "string"
-          ? args.path
-          : typeof args.command === "string"
-            ? args.command
-            : undefined;
+        isBotDelegate && typeof args.task === "string"
+          ? args.task
+          : typeof args.path === "string"
+            ? args.path
+            : typeof args.command === "string"
+              ? args.command
+              : undefined;
       const oldText =
         typeof args.oldText === "string"
           ? args.oldText
@@ -238,7 +245,7 @@ const AssistantMessageView = memo(function AssistantMessageView({
       processSteps.push({
         id: b.id,
         kind: "tool",
-        title: b.name,
+        title: displayTitle,
         subtitle,
         status,
         durationMs: live?.durationMs ?? resultMsg?.durationMs,
