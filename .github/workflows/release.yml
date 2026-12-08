@@ -33,6 +33,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The tag is the source of truth for the release version.
+      - name: Sync version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/sync-version.mjs "${{ github.ref_name }}"
+
+      - name: Build packages
+        run: pnpm build
+
       - name: Typecheck
         run: pnpm typecheck
 
@@ -41,14 +49,6 @@ jobs:
 
       - name: Unit tests
         run: pnpm test
-
-      # The tag is the source of truth for the release version.
-      - name: Sync version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: node scripts/sync-version.mjs "${{ github.ref_name }}"
-
-      - name: Build packages
-        run: pnpm build
 
       - name: Package Windows app (NSIS + portable zip)
         run: pnpm --filter @pic/desktop run dist:win

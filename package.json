@@ -16,7 +16,7 @@
     "bundle:daemon": "node scripts/bundle-daemon.mjs",
     "release:win": "pnpm build && pnpm --filter @pic/desktop run dist:win",
     "sync:version": "node scripts/sync-version.mjs",
-    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck": "pnpm --filter @pic/protocol build && pnpm --filter @pic/client build && pnpm -r --if-present typecheck",
     "lint": "oxlint",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",

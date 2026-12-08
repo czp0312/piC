@@ -11,6 +11,7 @@
   "ignorePatterns": [
     "references/**",
     "**/dist/**",
+    "**/dist-bundle/**",
     "**/build/**",
     "**/release/**",
     "**/node_modules/**",

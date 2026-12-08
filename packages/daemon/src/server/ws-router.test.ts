@@ -26,8 +26,10 @@ describe("DaemonServer HTTP & WS integration", () => {
     const dataDir = path.join(root, "pic-data");
     const agentDir = path.join(root, "pi-agent");
     const projDir = path.join(root, "sample-project");
+    const fakePiCli = path.join(root, "fake-pi.mjs");
     fs.mkdirSync(agentDir, { recursive: true });
     fs.mkdirSync(projDir, { recursive: true });
+    fs.writeFileSync(fakePiCli, 'console.log("0.99.0");\n', "utf8");
 
     const { server, port, store } = await startDaemon({
       dataDir,
@@ -35,6 +37,7 @@ describe("DaemonServer HTTP & WS integration", () => {
       host: "127.0.0.1",
       port: 0,
     });
+    store.updateAppSettings({ piBinaryPath: fakePiCli });
 
     try {
       const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`);
