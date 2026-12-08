@@ -772,6 +772,9 @@ export class DaemonServer {
         return searchMcpMarketplace({
           query: p.query as string | undefined,
           category: p.category as string | undefined,
+          sort: (p.sort as "popular" | "name") || "popular",
+          forceRefresh: Boolean(p.forceRefresh),
+          sources: appSettings.mcpMarketSources,
           installedNames: [...userServers, ...projServers],
         });
       }
@@ -871,6 +874,9 @@ export class DaemonServer {
         return searchSkillMarketplace({
           query: p.query as string | undefined,
           category: p.category as string | undefined,
+          sort: (p.sort as "popular" | "name") || "popular",
+          forceRefresh: Boolean(p.forceRefresh),
+          sources: appSettings.skillMarketSources,
           installedNames: installed,
         });
       }
@@ -878,6 +884,7 @@ export class DaemonServer {
         return installMarketplaceSkill({
           source: String(p.source),
           skillId: String(p.skillId),
+          skillPath: p.skillPath as string | undefined,
           name: p.name as string | undefined,
           description: p.description as string | undefined,
           scope: (p.scope as "user" | "project") || "user",

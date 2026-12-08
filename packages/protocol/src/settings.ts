@@ -85,11 +85,120 @@ export const ModelRolesSettingsSchema = z.object({
 });
 export type ModelRolesSettings = z.infer<typeof ModelRolesSettingsSchema>;
 
+export const MarketIndexSourceTypeSchema = z.enum([
+  "skills-sh",
+  "mcp-registry",
+  "github-repo",
+  "json-url",
+  "curated",
+]);
+export type MarketIndexSourceType = z.infer<typeof MarketIndexSourceTypeSchema>;
+
+export const MarketIndexSourceSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  kind: z.enum(["skills", "mcp"]),
+  type: MarketIndexSourceTypeSchema,
+  url: z.string().default(""),
+  enabled: z.boolean().default(true),
+  builtin: z.boolean().default(false),
+  description: z.string().optional(),
+});
+export type MarketIndexSource = z.infer<typeof MarketIndexSourceSchema>;
+
+export const DEFAULT_SKILL_MARKET_SOURCES: MarketIndexSource[] = [
+  {
+    id: "skills-sh-top",
+    name: "skills.sh Global Top",
+    kind: "skills",
+    type: "skills-sh",
+    url: "https://www.skills.sh",
+    enabled: true,
+    builtin: true,
+    description: "Top 600+ most installed & trending agent skills from skills.sh",
+  },
+  {
+    id: "gh-anthropics-skills",
+    name: "anthropics/skills",
+    kind: "skills",
+    type: "github-repo",
+    url: "anthropics/skills",
+    enabled: true,
+    builtin: true,
+    description: "Official Anthropic Agent Skills repository",
+  },
+  {
+    id: "gh-vercel-agent-skills",
+    name: "vercel-labs/agent-skills",
+    kind: "skills",
+    type: "github-repo",
+    url: "vercel-labs/agent-skills",
+    enabled: true,
+    builtin: true,
+    description: "Official Vercel Labs Agent Skills",
+  },
+  {
+    id: "gh-obra-superpowers",
+    name: "obra/superpowers",
+    kind: "skills",
+    type: "github-repo",
+    url: "obra/superpowers",
+    enabled: true,
+    builtin: true,
+    description: "High-star community engineering workflow skills",
+  },
+  {
+    id: "curated-skills",
+    name: "piC Curated Top Skills",
+    kind: "skills",
+    type: "curated",
+    url: "builtin://skills",
+    enabled: true,
+    builtin: true,
+    description: "Verified high-star skills available offline",
+  },
+];
+
+export const DEFAULT_MCP_MARKET_SOURCES: MarketIndexSource[] = [
+  {
+    id: "mcp-official-registry",
+    name: "Official MCP Registry",
+    kind: "mcp",
+    type: "mcp-registry",
+    url: "https://registry.modelcontextprotocol.io/v0/servers",
+    enabled: true,
+    builtin: true,
+    description: "Official Model Context Protocol live server registry",
+  },
+  {
+    id: "gh-mcp-official-servers",
+    name: "modelcontextprotocol/servers",
+    kind: "mcp",
+    type: "github-repo",
+    url: "modelcontextprotocol/servers",
+    enabled: true,
+    builtin: true,
+    description: "Official MCP reference servers repository on GitHub",
+  },
+  {
+    id: "curated-mcp",
+    name: "piC Curated Top MCP",
+    kind: "mcp",
+    type: "curated",
+    url: "builtin://mcp",
+    enabled: true,
+    builtin: true,
+    description: "Verified popular & official MCP servers available offline",
+  },
+];
+
 export const AppSettingsSchema = z.object({
   locale: LocalePreferenceSchema.default("system"),
   themeMode: ThemeModeSchema.default("system"),
   themeId: z.string().default("claude"),
   customThemes: z.array(ThemeSchemeSchema).default([]),
+  uiFontFamily: z.string().default("system"),
+  codeFontFamily: z.string().default("system"),
   fontScale: z.number().min(0.85).max(1.3).default(1),
   codeFontSize: z.number().min(11).max(20).default(13),
   showLineNumbers: z.boolean().default(true),
@@ -105,6 +214,8 @@ export const AppSettingsSchema = z.object({
   closeToTray: z.boolean().default(false),
   notificationsEnabled: z.boolean().default(true),
   memoryEnabled: z.boolean().default(true),
+  skillMarketSources: z.array(MarketIndexSourceSchema).default(DEFAULT_SKILL_MARKET_SOURCES),
+  mcpMarketSources: z.array(MarketIndexSourceSchema).default(DEFAULT_MCP_MARKET_SOURCES),
   modelRoles: ModelRolesSettingsSchema.default({
     titleModel: "",
     imageGenModel: "",
@@ -291,6 +402,8 @@ export const MarketplaceSkillSchema = z.object({
   installs: z.number().default(0),
   isOfficial: z.boolean().default(false),
   repoUrl: z.string().optional(),
+  skillPath: z.string().optional(),
+  indexSource: z.string().optional(),
   installed: z.boolean().optional(),
 });
 export type MarketplaceSkill = z.infer<typeof MarketplaceSkillSchema>;
@@ -320,6 +433,8 @@ export const MarketplaceMcpServerSchema = z.object({
   headers: z.record(z.string(), z.string()).optional(),
   homepage: z.string().optional(),
   isOfficial: z.boolean().optional(),
+  publisher: z.string().optional(),
+  indexSource: z.string().optional(),
   inputs: z.array(MarketplaceMcpInputSchema).optional(),
   installed: z.boolean().optional(),
 });
