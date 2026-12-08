@@ -79,6 +79,18 @@ export function CommandPalette() {
   }, [sessions, workspaces, query, msg.sidebar.newSession]);
 
   useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, setOpen]);
+
+  useEffect(() => {
     setActiveIndex(0);
   }, [query]);
 

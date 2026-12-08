@@ -164,6 +164,7 @@ export const BotProfileSchema = z.object({
   permissionMode: PermissionModeSchema.optional(),
   mainSessionId: z.string().optional(),
   mainSessionFile: z.string().optional(),
+  sessionIds: z.array(z.string()).default([]),
   memories: z.array(BotMemoryItemSchema).default([]),
   skills: z.array(BotSkillItemSchema).default([]),
   createdAt: z.string(),

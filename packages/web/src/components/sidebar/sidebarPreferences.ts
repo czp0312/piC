@@ -135,7 +135,7 @@ export function getWorkspaceSessionsMap(
   }
 
   for (const sess of sessions) {
-    if (sess.archived || sess.botId) continue;
+    if (sess.archived) continue;
     if (sess.workspaceId && map.has(sess.workspaceId)) {
       map.get(sess.workspaceId)!.push(sess);
       continue;

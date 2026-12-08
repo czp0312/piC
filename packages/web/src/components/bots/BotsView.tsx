@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Brain,
   Clock,
+  Folder,
   MessageSquare,
   Pin,
   Plus,
@@ -38,13 +39,14 @@ const COLOR_SWATCHES = [
   "#5D76A9",
 ];
 
-type BotTab = "profile" | "memory" | "skills" | "tasks";
+type BotTab = "profile" | "sessions" | "memory" | "skills" | "tasks";
 
 export function BotsView() {
   const msg = useAppStore((s) => s.messages);
   const bots = useAppStore((s) => s.bots);
   const activeBotId = useAppStore((s) => s.activeBotId);
   const workspaces = useAppStore((s) => s.workspaces);
+  const sessions = useAppStore((s) => s.sessions);
   const availableModels = useAppStore((s) => s.availableModels);
   const scheduledTasks = useAppStore((s) => s.scheduledTasks);
 
@@ -53,6 +55,7 @@ export function BotsView() {
   const upsertBot = useAppStore((s) => s.upsertBot);
   const deleteBot = useAppStore((s) => s.deleteBot);
   const openBotChat = useAppStore((s) => s.openBotChat);
+  const openOrResumeSession = useAppStore((s) => s.openOrResumeSession);
   const upsertBotMemory = useAppStore((s) => s.upsertBotMemory);
   const deleteBotMemory = useAppStore((s) => s.deleteBotMemory);
   const upsertBotSkill = useAppStore((s) => s.upsertBotSkill);
@@ -132,6 +135,17 @@ export function BotsView() {
   const activeWorkspaces = workspaces.filter((w) => !w.archived);
   const linkedTasks = selectedBot
     ? scheduledTasks.filter((t) => t.botId === selectedBot.id)
+    : [];
+  const botSessions = selectedBot
+    ? sessions
+        .filter(
+          (s) =>
+            !s.archived &&
+            (s.botId === selectedBot.id ||
+              s.id === selectedBot.mainSessionId ||
+              selectedBot.sessionIds.includes(s.id)),
+        )
+        .toSorted((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""))
     : [];
 
   return (
@@ -234,7 +248,7 @@ export function BotsView() {
                         {selectedBot.name}
                       </h2>
                       <p className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
-                        {msg.bots.subtitle}
+                        {selectedBot.delegationNote || msg.bots.conceptHint}
                       </p>
                     </div>
                   </div>
@@ -281,6 +295,10 @@ export function BotsView() {
                 options={[
                   { value: "profile", label: msg.bots.tabProfile },
                   {
+                    value: "sessions",
+                    label: `${msg.bots.tabSessions} (${botSessions.length})`,
+                  },
+                  {
                     value: "memory",
                     label: `${msg.bots.tabMemory} (${selectedBot.memories.length})`,
                   },
@@ -294,6 +312,76 @@ export function BotsView() {
                   },
                 ]}
               />
+
+              {tab === "sessions" && (
+                <SettingsCard title={msg.bots.tabSessions}>
+                  {botSessions.length === 0 ? (
+                    <div className="py-8 text-center text-[12.5px]" style={{ color: "var(--text-tertiary)" }}>
+                      {msg.bots.noSessions}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {botSessions.map((sess) => {
+                        const normCwd = (sess.cwd || "").replace(/\\/g, "/").toLowerCase();
+                        const sessWs =
+                          workspaces.find((w) => w.id === sess.workspaceId) ??
+                          workspaces.find((w) => w.path.replace(/\\/g, "/").toLowerCase() === normCwd);
+                        const label = sess.name || sess.firstPrompt || msg.sidebar.newSession;
+                        return (
+                          <button
+                            key={sess.id}
+                            type="button"
+                            onClick={() =>
+                              void openOrResumeSession({
+                                sessionId: sess.id,
+                                sessionFile: sess.filePath || undefined,
+                                workspaceId: sessWs?.id,
+                                noProject: !sessWs,
+                                cwd: sessWs?.path || sess.cwd,
+                                remoteDeviceId: sessWs?.remoteDeviceId,
+                              })
+                            }
+                            className="pic-pressable flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left text-[12px] transition-colors hover:bg-[var(--hover-bg)]"
+                            style={{
+                              background: "var(--bg-surface-2)",
+                              border: "0.5px solid var(--border-1)",
+                            }}
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              <MessageSquare className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate font-semibold" style={{ color: "var(--text-primary)" }}>
+                                  {label}
+                                </div>
+                                <div className="mt-0.5 text-[11px] tabular-nums" style={{ color: "var(--text-tertiary)" }}>
+                                  {sess.updatedAt ? new Date(sess.updatedAt).toLocaleString() : ""}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
+                              style={{
+                                background: "var(--bg-overlay)",
+                                border: "0.5px solid var(--border-1)",
+                                color: sessWs ? "var(--text-secondary)" : "var(--pi-blue-strong)",
+                              }}
+                            >
+                              {sessWs ? (
+                                <>
+                                  <Folder className="h-3 w-3" />
+                                  <span className="max-w-[140px] truncate">{sessWs.name}</span>
+                                </>
+                              ) : (
+                                <span>{msg.bots.noWorkspace}</span>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </SettingsCard>
+              )}
 
               {tab === "profile" && (
                 <SettingsCard

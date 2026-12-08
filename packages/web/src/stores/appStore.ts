@@ -33,7 +33,7 @@ import {
 } from "@pic/protocol";
 import { getDaemonClient } from "../lib/daemon.js";
 import { applyThemeToDocument } from "../lib/themes.js";
-import { getMessages, resolveLocale, type TranslationDict } from "../i18n/index.js";
+import { formatMsg, getMessages, resolveLocale, type TranslationDict } from "../i18n/index.js";
 
 export type SettingsCategoryId = "basics" | "agent" | "stats" | "about";
 export type SettingsSectionId =
@@ -254,7 +254,15 @@ interface AppStoreState {
     workspaceId?: string;
     noProject?: boolean;
   }) => Promise<void>;
-  forkFromMessage: (entryId: string) => Promise<void>;
+  forkFromMessage: (
+    entryId: string,
+    meta?: {
+      position?: "at" | "before";
+      messageRole?: ChatMessage["role"];
+      messageText?: string;
+      messageIndex?: number;
+    },
+  ) => Promise<void>;
   cloneActiveSession: () => Promise<void>;
   compactActiveSession: () => Promise<void>;
   renameActiveSession: (name: string) => Promise<void>;
@@ -270,7 +278,7 @@ interface AppStoreState {
   refreshBots: () => Promise<void>;
   upsertBot: (input: Record<string, unknown>) => Promise<BotProfile>;
   deleteBot: (id: string) => Promise<void>;
-  openBotChat: (botId: string, resetSession?: boolean) => Promise<void>;
+  openBotChat: (botId: string, resetSession?: boolean, workspaceId?: string) => Promise<void>;
   upsertBotMemory: (
     botId: string,
     input: Partial<BotMemoryItem> & { summary: string },
@@ -940,47 +948,59 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   cloneSession: async (sessionId, options) => {
-    const res = await get().rpc<{
-      cancelled: boolean;
-      newSessionId?: string;
-      sessionFile?: string;
-      state?: PiSessionState;
-      transcript?: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
-    }>("session.cloneFile", {
-      sessionId,
-      sessionFile: options?.sessionFile,
-      workspaceId: options?.workspaceId,
-      noProject: options?.noProject,
-      name: options?.name,
-    });
-    if (res.cancelled || !res.newSessionId) return;
+    try {
+      const res = await get().rpc<{
+        cancelled: boolean;
+        newSessionId?: string;
+        sessionFile?: string;
+        state?: PiSessionState;
+        transcript?: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
+      }>("session.cloneFile", {
+        sessionId,
+        sessionFile: options?.sessionFile,
+        workspaceId: options?.workspaceId,
+        noProject: options?.noProject,
+        name: options?.name,
+      });
+      if (res.cancelled || !res.newSessionId) return;
 
-    const bucket: ActiveSessionBucket = {
-      sessionId: res.newSessionId,
-      filePath: res.sessionFile ?? res.state?.sessionFile,
-      cwd: options?.noProject ? "" : "",
-      workspaceId: options?.noProject ? undefined : options?.workspaceId,
-      state: res.state ?? { isStreaming: false, isCompacting: false },
-      messages: res.transcript?.messages ?? [],
-      streamingMessage: null,
-      tools: {},
-      models: get().availableModels,
-      availableThinkingLevels: getSupportedThinkingLevels(res.state?.model),
-      commands: [],
-      stats: res.transcript?.stats ?? null,
-      queues: { steering: [], followUp: [] },
-      pendingDialogs: [],
-      statuses: {},
-      streamStartedAt: null,
-    };
-    set((s) => ({
-      viewMode: "chat",
-      activeSessionId: res.newSessionId!,
-      openSessions: { ...s.openSessions, [res.newSessionId!]: bucket },
-    }));
-    get().pushToast(get().messages.chat.clonedToast, "info");
-    const sessions = await get().rpc<SessionSummary[]>("session.list", { limit: 150 }).catch(() => get().sessions);
-    set({ sessions });
+      const ws = !options?.noProject && options?.workspaceId
+        ? get().workspaces.find((w) => w.id === options.workspaceId)
+        : undefined;
+      const bucket: ActiveSessionBucket = {
+        sessionId: res.newSessionId,
+        filePath: res.sessionFile ?? res.state?.sessionFile,
+        cwd: ws?.path ?? "",
+        workspaceId: options?.noProject ? undefined : options?.workspaceId,
+        state: res.state ?? { isStreaming: false, isCompacting: false },
+        messages: res.transcript?.messages ?? [],
+        streamingMessage: null,
+        tools: {},
+        models: get().availableModels,
+        availableThinkingLevels: getSupportedThinkingLevels(res.state?.model),
+        commands: [],
+        stats: res.transcript?.stats ?? null,
+        queues: { steering: [], followUp: [] },
+        pendingDialogs: [],
+        statuses: {},
+        streamStartedAt: null,
+      };
+      set((s) => ({
+        viewMode: "chat",
+        activeSessionId: res.newSessionId!,
+        noProjectMode: Boolean(options?.noProject),
+        activeWorkspaceId: options?.noProject ? null : (options?.workspaceId ?? s.activeWorkspaceId),
+        openSessions: { ...s.openSessions, [res.newSessionId!]: bucket },
+      }));
+      get().pushToast(get().messages.chat.clonedToast, "info");
+      const sessions = await get().rpc<SessionSummary[]>("session.list", { limit: 150 }).catch(() => get().sessions);
+      set({ sessions });
+      if (res.state?.botId) {
+        void get().refreshBots();
+      }
+    } catch (err) {
+      get().pushToast(err instanceof Error ? err.message : String(err), "error");
+    }
   },
 
   exportSession: async (sessionId, sessionFile) => {
@@ -1045,53 +1065,100 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({ sessions });
   },
 
-  forkFromMessage: async (entryId) => {
+  forkFromMessage: async (entryId, meta) => {
     const sessionId = get().activeSessionId;
     if (!sessionId) return;
     const prevBucket = get().openSessions[sessionId];
     if (!prevBucket) return;
-    const res = await get().rpc<{
-      text?: string;
-      cancelled: boolean;
-      newSessionId?: string;
-      sessionFile?: string;
-      state?: PiSessionState;
-      transcript?: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
-    }>("pi.fork", { sessionId, entryId }, 30_000);
-    if (res.cancelled) return;
+    try {
+      const res = await get().rpc<{
+        text?: string;
+        cancelled: boolean;
+        newSessionId?: string;
+        sessionFile?: string;
+        state?: PiSessionState;
+        transcript?: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
+      }>(
+        "pi.fork",
+        {
+          sessionId,
+          entryId,
+          sessionFile: prevBucket.filePath,
+          branchSuffix: get().messages.chat.branchSuffix,
+          ...(meta?.position ? { position: meta.position } : {}),
+          ...(meta?.messageRole ? { messageRole: meta.messageRole } : {}),
+          ...(meta?.messageText !== undefined ? { messageText: meta.messageText } : {}),
+          ...(typeof meta?.messageIndex === "number" ? { messageIndex: meta.messageIndex } : {}),
+        },
+        30_000,
+      );
+      if (res.cancelled) return;
 
-    const targetId = res.newSessionId || sessionId;
-    const nextState = res.state ?? prevBucket.state;
-    const nextBucket: ActiveSessionBucket = {
-      ...prevBucket,
-      sessionId: targetId,
-      filePath: res.sessionFile ?? nextState.sessionFile ?? prevBucket.filePath,
-      state: { ...nextState, sessionName: nextState.sessionName ?? res.transcript?.name },
-      messages: res.transcript?.messages ?? prevBucket.messages,
-      streamingMessage: null,
-      stats: res.transcript?.stats ?? prevBucket.stats,
-      availableThinkingLevels:
-        nextState.availableThinkingLevels ?? prevBucket.availableThinkingLevels,
-      queues: { steering: [], followUp: [] },
-    };
+      const targetId = res.newSessionId || sessionId;
+      const nextState = res.state ?? prevBucket.state;
+      const nextBucket: ActiveSessionBucket = {
+        ...prevBucket,
+        sessionId: targetId,
+        filePath: res.sessionFile ?? nextState.sessionFile ?? prevBucket.filePath,
+        state: { ...nextState, sessionName: nextState.sessionName ?? res.transcript?.name },
+        messages: res.transcript?.messages ?? prevBucket.messages,
+        streamingMessage: null,
+        tools: {},
+        stats: res.transcript?.stats ?? prevBucket.stats,
+        availableThinkingLevels:
+          nextState.availableThinkingLevels ?? prevBucket.availableThinkingLevels,
+        queues: { steering: [], followUp: [] },
+        pendingDialogs: [],
+        statuses: {},
+        streamStartedAt: null,
+      };
 
-    set((s) => {
-      const nextOpen = { ...s.openSessions };
-      if (targetId !== sessionId) {
-        delete nextOpen[sessionId];
-      }
-      nextOpen[targetId] = nextBucket;
-      return {
+      set((s) => ({
         viewMode: "chat",
         activeSessionId: targetId,
-        openSessions: nextOpen,
+        openSessions: { ...s.openSessions, [targetId]: nextBucket },
         composerPrefill: res.text || s.composerPrefill,
-      };
-    });
+      }));
 
-    get().pushToast(get().messages.chat.forkedToast, "info");
-    const sessions = await get().rpc<SessionSummary[]>("session.list", { limit: 150 }).catch(() => get().sessions);
-    set({ sessions });
+      get().pushToast(get().messages.chat.forkedToast, "info");
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("pic:focus-composer"));
+      }
+      const sessions = await get().rpc<SessionSummary[]>("session.list", { limit: 150 }).catch(() => get().sessions);
+      set({ sessions });
+      if (nextBucket.state.botId) {
+        void get().refreshBots();
+      }
+      if (targetId !== sessionId) {
+        void Promise.all([
+          get().rpc<{ models: PiModel[] }>("pi.getModels", { sessionId: targetId }).catch(() => ({ models: [] })),
+          get().rpc<{ commands: PiCommandInfo[] }>("pi.getCommands", { sessionId: targetId }).catch(() => ({ commands: [] })),
+          get().rpc<{ levels: ThinkingLevel[] }>("pi.getThinkingLevels", { sessionId: targetId }).catch(() => ({ levels: [] })),
+        ]).then(([modelsRes, cmdsRes, thinkingRes]) => {
+          set((st) => {
+            const cur = st.openSessions[targetId];
+            if (!cur) return st;
+            return {
+              openSessions: {
+                ...st.openSessions,
+                [targetId]: {
+                  ...cur,
+                  models: modelsRes.models.length > 0 ? modelsRes.models : cur.models,
+                  commands: cmdsRes.commands.length > 0 ? cmdsRes.commands : cur.commands,
+                  availableThinkingLevels:
+                    thinkingRes.levels.length > 0
+                      ? thinkingRes.levels
+                      : cur.availableThinkingLevels,
+                },
+              },
+            };
+          });
+        });
+      }
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      get().pushToast(formatMsg(get().messages.chat.forkFailed, { error }), "error");
+    }
   },
 
   cloneActiveSession: async () => {
@@ -1099,46 +1166,51 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     if (!sessionId) return;
     const prevBucket = get().openSessions[sessionId];
     if (!prevBucket) return;
-    const res = await get().rpc<{
-      cancelled: boolean;
-      newSessionId?: string;
-      sessionFile?: string;
-      state?: PiSessionState;
-      transcript?: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
-    }>("pi.clone", { sessionId }, 30_000);
-    if (res.cancelled) return;
+    try {
+      const res = await get().rpc<{
+        cancelled: boolean;
+        newSessionId?: string;
+        sessionFile?: string;
+        state?: PiSessionState;
+        transcript?: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
+      }>("pi.clone", { sessionId }, 30_000);
+      if (res.cancelled) return;
 
-    const targetId = res.newSessionId || sessionId;
-    const nextState = res.state ?? prevBucket.state;
-    const nextBucket: ActiveSessionBucket = {
-      ...prevBucket,
-      sessionId: targetId,
-      filePath: res.sessionFile ?? nextState.sessionFile ?? prevBucket.filePath,
-      state: { ...nextState, sessionName: nextState.sessionName ?? res.transcript?.name },
-      messages: res.transcript?.messages ?? prevBucket.messages,
-      streamingMessage: null,
-      stats: res.transcript?.stats ?? prevBucket.stats,
-      availableThinkingLevels:
-        nextState.availableThinkingLevels ?? prevBucket.availableThinkingLevels,
-      queues: { steering: [], followUp: [] },
-    };
+      const targetId = res.newSessionId || sessionId;
+      const nextState = res.state ?? prevBucket.state;
+      const nextBucket: ActiveSessionBucket = {
+        ...prevBucket,
+        sessionId: targetId,
+        filePath: res.sessionFile ?? nextState.sessionFile ?? prevBucket.filePath,
+        state: { ...nextState, sessionName: nextState.sessionName ?? res.transcript?.name },
+        messages: res.transcript?.messages ?? prevBucket.messages,
+        streamingMessage: null,
+        tools: {},
+        stats: res.transcript?.stats ?? prevBucket.stats,
+        availableThinkingLevels:
+          nextState.availableThinkingLevels ?? prevBucket.availableThinkingLevels,
+        queues: { steering: [], followUp: [] },
+        pendingDialogs: [],
+        statuses: {},
+        streamStartedAt: null,
+      };
 
-    set((s) => {
-      const nextOpen = { ...s.openSessions };
-      if (targetId !== sessionId) {
-        delete nextOpen[sessionId];
-      }
-      nextOpen[targetId] = nextBucket;
-      return {
+      set((s) => ({
         viewMode: "chat",
         activeSessionId: targetId,
-        openSessions: nextOpen,
-      };
-    });
+        openSessions: { ...s.openSessions, [targetId]: nextBucket },
+      }));
 
-    get().pushToast(get().messages.chat.clonedToast, "info");
-    const sessions = await get().rpc<SessionSummary[]>("session.list", { limit: 150 }).catch(() => get().sessions);
-    set({ sessions });
+      get().pushToast(get().messages.chat.clonedToast, "info");
+      const sessions = await get().rpc<SessionSummary[]>("session.list", { limit: 150 }).catch(() => get().sessions);
+      set({ sessions });
+      if (nextBucket.state.botId) {
+        void get().refreshBots();
+      }
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      get().pushToast(formatMsg(get().messages.chat.forkFailed, { error }), "error");
+    }
   },
 
   compactActiveSession: async () => {
@@ -1316,13 +1388,17 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }));
   },
 
-  openBotChat: async (botId, resetSession = false) => {
+  openBotChat: async (botId, resetSession = false, workspaceId) => {
     const opened = await get().rpc<{
       sessionId: string;
       state: PiSessionState;
       transcript: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
       pendingDialogs: ExtensionUiRequest[];
-    }>("bots.openChat", { id: botId, resetSession });
+    }>("bots.openChat", {
+      id: botId,
+      resetSession,
+      ...(workspaceId !== undefined ? { workspaceId } : {}),
+    });
 
     const [modelsRes, cmdsRes, thinkingRes] = await Promise.all([
       get().rpc<{ models: PiModel[] }>("pi.getModels", { sessionId: opened.sessionId }).catch(() => ({ models: [] })),
@@ -1331,11 +1407,16 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     ]);
 
     const bot = get().bots.find((b) => b.id === botId);
+    const effectiveWorkspaceId =
+      workspaceId !== undefined ? workspaceId || undefined : bot?.workspaceId;
+    const ws = effectiveWorkspaceId
+      ? get().workspaces.find((w) => w.id === effectiveWorkspaceId)
+      : undefined;
     const bucket: ActiveSessionBucket = {
       sessionId: opened.sessionId,
       filePath: opened.state.sessionFile,
-      cwd: "",
-      workspaceId: bot?.workspaceId,
+      cwd: ws?.path ?? "",
+      workspaceId: ws?.id,
       state: { ...opened.state, botId },
       messages: opened.transcript?.messages ?? [],
       streamingMessage: null,
@@ -1354,10 +1435,14 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set((s) => ({
       viewMode: "chat",
       activeSessionId: opened.sessionId,
-      noProjectMode: !bot?.workspaceId,
-      activeWorkspaceId: bot?.workspaceId ?? null,
+      noProjectMode: !ws,
+      activeWorkspaceId: ws?.id ?? null,
       openSessions: { ...s.openSessions, [opened.sessionId]: bucket },
     }));
+    const sessions = await get()
+      .rpc<SessionSummary[]>("session.list", { limit: 150 })
+      .catch(() => get().sessions);
+    set({ sessions });
     void get().refreshBots();
   },
 
@@ -1761,6 +1846,38 @@ function handleServerEvent(
             return { openSessions: { ...st.openSessions, [sessionId]: { ...cur, stats } } };
           });
         })
+        .catch(() => {});
+      const targetFile = b.filePath || b.state.sessionFile;
+      if (targetFile) {
+        void get()
+          .rpc<{ messages?: ChatMessage[]; stats?: PiSessionStats }>("session.readTranscript", {
+            filePath: targetFile,
+          })
+          .then((tr) => {
+            const trMsgs = tr.messages;
+            if (!trMsgs || trMsgs.length === 0) return;
+            set((st) => {
+              const cur = st.openSessions[sessionId];
+              if (!cur || cur.state.isStreaming || trMsgs.length < cur.messages.length) {
+                return st;
+              }
+              return {
+                openSessions: {
+                  ...st.openSessions,
+                  [sessionId]: {
+                    ...cur,
+                    messages: trMsgs,
+                    stats: tr.stats ?? cur.stats,
+                  },
+                },
+              };
+            });
+          })
+          .catch(() => {});
+      }
+      void get()
+        .rpc<SessionSummary[]>("session.list", { limit: 150 })
+        .then((sessions) => set(() => ({ sessions })))
         .catch(() => {});
       return {
         sessions: s.sessions.map((item) =>

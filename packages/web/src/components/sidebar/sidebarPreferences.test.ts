@@ -98,6 +98,31 @@ describe("sidebarPreferences helpers", () => {
 
   const sessionsByWs = getWorkspaceSessionsMap(workspaces, sessions);
 
+  it("includes project-scoped bot sessions while excluding archived sessions", () => {
+    const extraSessions: SessionSummary[] = [
+      ...sessions,
+      makeSess({
+        id: "s-bot-alpha",
+        cwd: "D:\\Code\\Alpha",
+        workspaceId: "w-local",
+        botId: "primary",
+        updatedAt: "2026-12-08T09:00:00.000Z",
+      }),
+      makeSess({
+        id: "s-archived-alpha",
+        cwd: "D:\\Code\\Alpha",
+        workspaceId: "w-local",
+        archived: true,
+        updatedAt: "2026-12-08T09:30:00.000Z",
+      }),
+    ];
+    const map = getWorkspaceSessionsMap(workspaces, extraSessions);
+    const alphaIds = (map.get("w-local") ?? []).map((s) => s.id);
+    expect(alphaIds).toContain("s1");
+    expect(alphaIds).toContain("s-bot-alpha");
+    expect(alphaIds).not.toContain("s-archived-alpha");
+  });
+
   it("filters by all, local, remote, and active", () => {
     expect(filterWorkspaces(workspaces, "all", sessionsByWs).map((w) => w.id)).toEqual([
       "w-local",

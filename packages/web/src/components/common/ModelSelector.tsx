@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Cpu, Search, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Check, ChevronDown, Cpu, Search, Sparkles, X } from "lucide-react";
 import type { PiModel } from "@pic/protocol";
 import { useAppStore } from "../../stores/appStore.js";
 
@@ -26,6 +27,7 @@ const ALL_KEY = "__all__";
 export function TwoColumnModelPanel({
   value,
   onSelect,
+  onClose,
   models,
   specialOptions = [],
   placement = "bottom",
@@ -33,6 +35,7 @@ export function TwoColumnModelPanel({
 }: {
   value: string;
   onSelect: (spec: string, model?: PiModel) => void;
+  onClose?: () => void;
   models: PiModel[];
   specialOptions?: ModelSpecialOption[];
   placement?: "top" | "bottom";
@@ -117,10 +120,34 @@ export function TwoColumnModelPanel({
             autoFocus
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                onClose?.();
+              } else if (e.key === "Enter") {
+                const firstModel = displayedGroups[0]?.[1]?.[0];
+                if (firstModel) {
+                  e.preventDefault();
+                  onSelect(formatModelSpec(firstModel), firstModel);
+                }
+              }
+            }}
             placeholder={msg.common.filterModels}
             className="w-full bg-transparent text-[12px] outline-none"
             style={{ color: "var(--text-primary)" }}
           />
+          {search && (
+            <button
+              type="button"
+              title={msg.common.clear}
+              onClick={() => setSearch("")}
+              className="rounded-full p-0.5 opacity-60 hover:bg-[var(--hover-bg)] hover:opacity-100"
+              style={{ color: "var(--text-tertiary)" }}
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
         </div>
 
         {specialOptions.length > 0 && (
@@ -303,25 +330,88 @@ export function ModelSelector({
 }) {
   const msg = useAppStore((s) => s.messages);
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{
+    placement: "top" | "bottom";
+    top?: number;
+    bottom?: number;
+    left: number;
+  } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const updatePosition = useCallback(() => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const panelWidth = Math.min(476, Math.max(280, window.innerWidth - 16));
+    const panelHeight = 368;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceBelow < panelHeight && rect.top > spaceBelow;
+
+    let left = align === "right" ? rect.right - panelWidth : rect.left;
+    if (left + panelWidth > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - panelWidth - 8);
+    }
+    if (left < 8) {
+      left = 8;
+    }
+
+    setCoords(
+      openUpward
+        ? { placement: "top", bottom: window.innerHeight - rect.top + 6, left }
+        : { placement: "bottom", top: rect.bottom + 6, left },
+    );
+  }, [align]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+  }, [open, updatePosition]);
+
+  useEffect(() => {
+    const onGlobalClose = (e: Event) => {
+      const detail = (e as CustomEvent<{ source?: string }>).detail;
+      if (detail?.source !== "model-selector") {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("pic:close-popovers", onGlobalClose);
+    return () => window.removeEventListener("pic:close-popovers", onGlobalClose);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
+      const target = e.target as Node;
+      if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) {
+        return;
       }
+      setOpen(false);
     };
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         setOpen(false);
+        triggerRef.current?.focus();
       }
     };
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && menuRef.current?.contains(e.target)) {
+        return;
+      }
+      setOpen(false);
+    };
+    const onResize = () => setOpen(false);
+
     window.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
     };
   }, [open]);
 
@@ -334,10 +424,21 @@ export function ModelSelector({
       : resolvedPlaceholder;
 
   return (
-    <div ref={containerRef} className={`relative ${widthClass}`}>
+    <div className={`relative ${widthClass}`}>
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          setOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              window.dispatchEvent(
+                new CustomEvent("pic:close-popovers", { detail: { source: "model-selector" } }),
+              );
+            }
+            return next;
+          });
+        }}
         className="flex h-9 w-full items-center justify-between gap-2 rounded-xl px-3 text-left text-[12.5px] transition-colors hover:bg-[var(--hover-bg)]"
         style={{
           background: "var(--bg-input)",
@@ -359,19 +460,37 @@ export function ModelSelector({
         />
       </button>
 
-      {open && (
-        <div className={`absolute top-10 z-40 ${align === "right" ? "right-0" : "left-0"}`}>
-          <TwoColumnModelPanel
-            value={value}
-            models={models}
-            specialOptions={specialOptions}
-            onSelect={(spec) => {
-              onChange(spec);
-              setOpen(false);
+      {open &&
+        coords &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="fixed z-[70]"
+            style={{
+              top: coords.top,
+              bottom: coords.bottom,
+              left: coords.left,
             }}
-          />
-        </div>
-      )}
+          >
+            <TwoColumnModelPanel
+              placement={coords.placement}
+              value={value}
+              models={models}
+              specialOptions={specialOptions}
+              onClose={() => {
+                setOpen(false);
+                triggerRef.current?.focus();
+              }}
+              onSelect={(spec) => {
+                onChange(spec);
+                setOpen(false);
+                triggerRef.current?.focus();
+              }}
+            />
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

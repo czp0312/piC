@@ -171,6 +171,17 @@ export function ContextMeter({
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const onGlobalClose = (e: Event) => {
+      const detail = (e as CustomEvent<{ source?: string }>).detail;
+      if (detail?.source !== "context-meter") {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("pic:close-popovers", onGlobalClose);
+    return () => window.removeEventListener("pic:close-popovers", onGlobalClose);
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
@@ -180,11 +191,20 @@ export function ContextMeter({
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && rootRef.current?.contains(e.target)) return;
+      setOpen(false);
+    };
+    const onResize = () => setOpen(false);
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
     };
   }, [open]);
 
@@ -202,7 +222,17 @@ export function ContextMeter({
     <div ref={rootRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          setOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              window.dispatchEvent(
+                new CustomEvent("pic:close-popovers", { detail: { source: "context-meter" } }),
+              );
+            }
+            return next;
+          });
+        }}
         className="macos-pill-btn flex h-7 items-center px-2 text-[11px] opacity-85 transition-all hover:bg-[var(--hover-bg)] hover:opacity-100"
         style={{ color: "var(--text-secondary)" }}
       >

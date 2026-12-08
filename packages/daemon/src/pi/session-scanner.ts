@@ -251,6 +251,169 @@ export function appendSessionNameToFile(filePath: string, name: string): void {
   fs.appendFileSync(filePath, `${prefix}${JSON.stringify(record)}\n`, "utf8");
 }
 
+export interface BranchDiskSessionOptions {
+  entryId?: string;
+  position: "at" | "before";
+  messageRole?: string;
+  messageText?: string;
+  messageIndex?: number;
+  newSessionId?: string;
+  cwdOverride?: string;
+  newName?: string;
+}
+
+function normalizeBranchMatchText(value?: string): string {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+
+export function createBranchedDiskSessionFile(
+  sourceFilePath: string,
+  targetFilePath: string,
+  options: BranchDiskSessionOptions,
+): { sessionId: string; filePath: string; selectedText?: string } {
+  const entries = parseJsonlEntries(sourceFilePath);
+  if (entries.length === 0) {
+    throw new Error("Session file is empty");
+  }
+
+  const header = entries[0]?.type === "session" ? { ...entries[0] } : { type: "session", version: 3 };
+  const treeEntries = entries.filter((e) => e.type !== "session" && typeof e.id === "string");
+  const byId = new Map<string, RawSessionEntry>();
+  for (const entry of treeEntries) {
+    if (entry.id) byId.set(entry.id, entry);
+  }
+
+  const leafId = treeEntries.length > 0 ? (treeEntries[treeEntries.length - 1]!.id ?? null) : null;
+  const activePath: RawSessionEntry[] = [];
+  let cursor = leafId;
+  const visited = new Set<string>();
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor);
+    const node = byId.get(cursor);
+    if (!node) break;
+    activePath.push(node);
+    cursor = node.parentId ?? null;
+  }
+  activePath.reverse();
+
+  let targetEntry = options.entryId ? byId.get(options.entryId) : undefined;
+  if (!targetEntry) {
+    const visibleEntries = activePath.filter(
+      (e) =>
+        e.type === "message" &&
+        e.message &&
+        e.message.role !== "system" &&
+        e.message.role !== "toolResult",
+    );
+    const normWanted = normalizeBranchMatchText(options.messageText);
+
+    if (normWanted) {
+      const candidates = visibleEntries
+        .map((entry, index) => ({ entry, index }))
+        .filter(({ entry }) => {
+          if (options.messageRole && entry.message?.role !== options.messageRole) {
+            return false;
+          }
+          return normalizeBranchMatchText(extractTextFromContent(entry.message?.content)) === normWanted;
+        });
+
+      if (candidates.length === 1) {
+        targetEntry = candidates[0]!.entry;
+      } else if (candidates.length > 1) {
+        const hintIdx = typeof options.messageIndex === "number" ? options.messageIndex : candidates[candidates.length - 1]!.index;
+        candidates.sort((a, b) => Math.abs(a.index - hintIdx) - Math.abs(b.index - hintIdx));
+        targetEntry = candidates[0]!.entry;
+      }
+    }
+
+    if (!targetEntry && typeof options.messageIndex === "number" && options.messageIndex >= 0) {
+      const byIdx = visibleEntries[options.messageIndex];
+      if (byIdx && (!options.messageRole || byIdx.message?.role === options.messageRole)) {
+        targetEntry = byIdx;
+      }
+    }
+  }
+
+  if (!targetEntry || !targetEntry.id) {
+    throw new Error("Target message not found in session file");
+  }
+
+  let selectedText: string | undefined;
+  let retainedLeafId: string | null;
+  if (options.position === "before") {
+    selectedText = targetEntry.message ? extractTextFromContent(targetEntry.message.content) : undefined;
+    retainedLeafId =
+      typeof targetEntry.parentId === "string" && byId.has(targetEntry.parentId)
+        ? targetEntry.parentId
+        : null;
+  } else {
+    retainedLeafId = targetEntry.id;
+  }
+
+  let retainedEntries: RawSessionEntry[] = [];
+  if (retainedLeafId) {
+    let cur: string | null = retainedLeafId;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const node = byId.get(cur);
+      if (!node) break;
+      retainedEntries.push(node);
+      cur = node.parentId ?? null;
+    }
+    retainedEntries.reverse();
+  } else {
+    const targetIdx = activePath.findIndex((e) => e.id === targetEntry.id);
+    const prefix = targetIdx > 0 ? activePath.slice(0, targetIdx) : [];
+    const metaPrefix = prefix.filter(
+      (e) => e.type === "model_change" || e.type === "thinking_level_change",
+    );
+    let prevId: string | null = null;
+    retainedEntries = metaPrefix.map((entry) => {
+      const id = entry.id || crypto.randomUUID().slice(0, 8);
+      const cloned: RawSessionEntry = { ...entry, id, parentId: prevId };
+      prevId = id;
+      return cloned;
+    });
+  }
+
+  const newSessionId = options.newSessionId || crypto.randomUUID();
+  const nowIso = new Date().toISOString();
+  const newHeader: Record<string, unknown> = {
+    ...header,
+    type: "session",
+    version: typeof header.version === "number" ? header.version : 3,
+    id: newSessionId,
+    timestamp: nowIso,
+    parentSession: sourceFilePath,
+    ...(options.cwdOverride ? { cwd: options.cwdOverride } : {}),
+  };
+
+  const outLines: string[] = [JSON.stringify(newHeader)];
+  let lastRetainedId: string | null = null;
+  for (const entry of retainedEntries) {
+    if (entry.type === "session") continue;
+    if (entry.id) lastRetainedId = entry.id;
+    outLines.push(JSON.stringify(entry));
+  }
+
+  if (options.newName) {
+    outLines.push(
+      JSON.stringify({
+        type: "session_info",
+        id: crypto.randomUUID().slice(0, 8),
+        parentId: lastRetainedId,
+        timestamp: nowIso,
+        name: options.newName,
+      }),
+    );
+  }
+
+  fs.mkdirSync(path.dirname(targetFilePath), { recursive: true });
+  fs.writeFileSync(targetFilePath, outLines.join("\n") + "\n", "utf8");
+  return { sessionId: newSessionId, filePath: targetFilePath, selectedText };
+}
+
 export function cloneDiskSessionFile(
   sourceFilePath: string,
   targetFilePath: string,

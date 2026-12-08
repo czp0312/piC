@@ -35,7 +35,7 @@ function TreeBranchNodeRow({
   node: SessionTreeNode;
   depth: number;
   leafId: string | null;
-  onFork: (entryId: string) => void;
+  onFork: (entryId: string, role?: "user" | "assistant") => void;
   forkLabel: string;
   activeLeafLabel: string;
 }) {
@@ -83,7 +83,7 @@ function TreeBranchNodeRow({
           <button
             type="button"
             title={forkLabel}
-            onClick={() => onFork(node.entry.id)}
+            onClick={() => onFork(node.entry.id, role)}
             className="flex shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium opacity-0 transition-opacity hover:bg-[var(--bg-overlay)] group-hover:opacity-100"
             style={{ color: "var(--pi-blue-strong)", border: "0.5px solid var(--border-2)" }}
           >
@@ -125,6 +125,7 @@ export function BranchDrawer({
 
   const [data, setData] = useState<TreePayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [forkingId, setForkingId] = useState<string | null>(null);
 
   async function loadTree() {
     setLoading(true);
@@ -139,6 +140,17 @@ export function BranchDrawer({
   useEffect(() => {
     void loadTree();
   }, [sessionId, sessionFile]);
+
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   return (
     <div
@@ -175,21 +187,25 @@ export function BranchDrawer({
       </div>
 
       <div className="hairline-b p-3">
-        <button
-          type="button"
-          onClick={() => {
-            void cloneActiveSession();
-            onClose();
-          }}
-          className="macos-pill-btn flex w-full items-center justify-center gap-1.5 py-2 text-[12px] font-medium"
-          style={{
-            background: "var(--accent)",
-            color: "var(--accent-text)",
-          }}
-        >
-          <CopyPlus className="h-3.5 w-3.5" />
-          <span>{msg.chat.cloneBranch}</span>
-        </button>
+          <button
+            type="button"
+            disabled={forkingId !== null}
+            onClick={() => {
+              setForkingId("__clone__");
+              void cloneActiveSession().finally(() => {
+                setForkingId(null);
+                onClose();
+              });
+            }}
+            className="macos-pill-btn flex w-full items-center justify-center gap-1.5 py-2 text-[12px] font-medium disabled:opacity-50"
+            style={{
+              background: "var(--accent)",
+              color: "var(--accent-text)",
+            }}
+          >
+            <CopyPlus className="h-3.5 w-3.5" />
+            <span>{msg.chat.cloneBranch}</span>
+          </button>
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
@@ -253,9 +269,16 @@ export function BranchDrawer({
                   leafId={data.leafId}
                   forkLabel={msg.chat.forkHere}
                   activeLeafLabel={msg.chat.currentLeaf}
-                  onFork={(entryId) => {
-                    void forkFromMessage(entryId);
-                    onClose();
+                  onFork={(entryId, role) => {
+                    if (forkingId) return;
+                    setForkingId(entryId);
+                    void forkFromMessage(entryId, {
+                      position: role === "user" ? "before" : "at",
+                      messageRole: role,
+                    }).finally(() => {
+                      setForkingId(null);
+                      onClose();
+                    });
                   }}
                 />
               ))}

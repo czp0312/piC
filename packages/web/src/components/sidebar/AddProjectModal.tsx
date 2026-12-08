@@ -114,18 +114,31 @@ export function AddProjectModal() {
         setDeviceMenuOpen(false);
       }
     };
+    const onResize = () => setDeviceMenuOpen(false);
     window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("resize", onResize);
+    };
   }, [deviceMenuOpen]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      if (deviceMenuOpen) {
+        setDeviceMenuOpen(false);
+      } else if (view !== "form") {
+        setView("form");
+      } else {
+        setOpen(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, setOpen]);
+  }, [open, setOpen, deviceMenuOpen, view]);
 
   if (!open) return null;
 

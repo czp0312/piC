@@ -742,7 +742,15 @@ export class DaemonServer {
       case "pi.compact":
         return s.runtime.compact(String(p.sessionId), p.customInstructions as string | undefined);
       case "pi.fork": {
-        const forked = await s.runtime.fork(String(p.sessionId), String(p.entryId));
+        const forked = await s.runtime.fork(String(p.sessionId), String(p.entryId ?? ""), {
+          position: p.position as "at" | "before" | undefined,
+          messageRole: p.messageRole as string | undefined,
+          messageText: p.messageText as string | undefined,
+          messageIndex: typeof p.messageIndex === "number" ? p.messageIndex : undefined,
+          branchName: p.branchName as string | undefined,
+          branchSuffix: p.branchSuffix as string | undefined,
+          sessionFile: p.sessionFile as string | undefined,
+        });
         if (forked.newSessionId) {
           ctx.subscriptions.add(forked.newSessionId);
         }
@@ -1125,7 +1133,11 @@ export class DaemonServer {
       case "bots.delete":
         return s.bots.deleteBot(String(p.id));
       case "bots.openChat": {
-        const opened = await s.bots.openBotChat(String(p.id), Boolean(p.resetSession));
+        const opened = await s.bots.openBotChat(
+          String(p.id),
+          Boolean(p.resetSession),
+          p.workspaceId as string | undefined,
+        );
         ctx.subscriptions.add(opened.sessionId);
         return opened;
       }

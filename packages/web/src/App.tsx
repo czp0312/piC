@@ -76,6 +76,9 @@ export function App() {
       } else if (key === "`") {
         e.preventDefault();
         setSidePaneOpen(true, "terminal");
+      } else if (key === "l" && !e.shiftKey) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("pic:focus-composer"));
       }
     };
     window.addEventListener("keydown", onKeyDown);

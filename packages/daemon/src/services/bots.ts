@@ -43,7 +43,35 @@ export class BotService {
   }
 
   findBotIdBySessionId(sessionId: string): string | undefined {
-    return this.store.getBots().find((b) => b.mainSessionId === sessionId)?.id;
+    return this.store
+      .getBots()
+      .find((b) => b.mainSessionId === sessionId || b.sessionIds.includes(sessionId))?.id;
+  }
+
+  getBotPromptPath(botId: string): string | undefined {
+    const bot = this.getBot(botId);
+    if (!bot) return undefined;
+    return this.writeBotPromptFile(bot);
+  }
+
+  registerBotSession(botId: string, sessionId: string): void {
+    if (!botId || !sessionId) return;
+    const bots = this.store.getBots();
+    const bot = bots.find((b) => b.id === botId);
+    if (!bot) return;
+    if (bot.sessionIds[0] === sessionId) return;
+    const nextIds = [sessionId, ...bot.sessionIds.filter((id) => id !== sessionId)].slice(0, 100);
+    const nextBots = bots.map((b) =>
+      b.id === botId
+        ? BotProfileSchema.parse({
+            ...b,
+            sessionIds: nextIds,
+            updatedAt: new Date().toISOString(),
+          })
+        : b,
+    );
+    this.store.saveBots(nextBots);
+    this.emitChanged(nextBots);
   }
 
   upsertBot(input: {
@@ -286,19 +314,22 @@ export class BotService {
     return promptPath;
   }
 
-  async openBotChat(botId: string, resetSession = false) {
+  async openBotChat(botId: string, resetSession = false, workspaceIdOverride?: string) {
     const bots = this.store.getBots();
     const bot = bots.find((b) => b.id === botId);
     if (!bot) throw new Error(`Bot not found: ${botId}`);
 
     const promptFile = this.writeBotPromptFile(bot);
-    const ws = bot.workspaceId ? this.resolveWorkspace(bot.workspaceId) : undefined;
+    const effectiveWorkspaceId =
+      workspaceIdOverride !== undefined ? workspaceIdOverride || undefined : bot.workspaceId;
+    const ws = effectiveWorkspaceId ? this.resolveWorkspace(effectiveWorkspaceId) : undefined;
     const useNoProject = !ws;
+    const canResumeMain = !resetSession && workspaceIdOverride === undefined;
     const resumeFile =
-      !resetSession && bot.mainSessionFile && fs.existsSync(bot.mainSessionFile)
+      canResumeMain && bot.mainSessionFile && fs.existsSync(bot.mainSessionFile)
         ? bot.mainSessionFile
         : undefined;
-    const resumeId = !resetSession ? bot.mainSessionId : undefined;
+    const resumeId = canResumeMain ? bot.mainSessionId : undefined;
 
     const opened = await this.runtime.openSession({
       sessionId: resumeId,
@@ -315,16 +346,27 @@ export class BotService {
       appendSystemPromptPath: promptFile,
     });
 
-    const nextBots = bots.map((b) =>
-      b.id === bot.id
-        ? {
-            ...b,
-            mainSessionId: opened.sessionId,
-            mainSessionFile: opened.state.sessionFile || resumeFile || b.mainSessionFile,
-            updatedAt: new Date().toISOString(),
-          }
-        : b,
-    );
+    const shouldUpdateMain =
+      workspaceIdOverride === undefined || effectiveWorkspaceId === bot.workspaceId;
+    const freshBots = this.store.getBots();
+    const nextBots = freshBots.map((b) => {
+      if (b.id !== bot.id) return b;
+      const mergedSessionIds = [
+        opened.sessionId,
+        ...b.sessionIds.filter((id) => id !== opened.sessionId),
+      ].slice(0, 100);
+      return BotProfileSchema.parse({
+        ...b,
+        sessionIds: mergedSessionIds,
+        ...(shouldUpdateMain
+          ? {
+              mainSessionId: opened.sessionId,
+              mainSessionFile: opened.state.sessionFile || resumeFile || b.mainSessionFile,
+            }
+          : {}),
+        updatedAt: new Date().toISOString(),
+      });
+    });
     this.store.saveBots(nextBots);
     this.emitChanged(nextBots);
     return opened;

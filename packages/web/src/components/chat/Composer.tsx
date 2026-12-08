@@ -1,5 +1,7 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -8,6 +10,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowUp,
   Bot,
@@ -159,38 +162,128 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   const [inputHistory, setInputHistory] = useState<string[]>([]);
   const [historyCursor, setHistoryCursor] = useState<number>(-1);
   const [historyDraft, setHistoryDraft] = useState<string>("");
+  const [dismissedSuggestionText, setDismissedSuggestionText] = useState<string | null>(null);
+  const [modelMenuCoords, setModelMenuCoords] = useState<{
+    placement: "top" | "bottom";
+    top?: number;
+    bottom?: number;
+    left: number;
+  } | null>(null);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const composerRef = useRef<HTMLDivElement>(null);
+  const inputShellRef = useRef<HTMLDivElement>(null);
+  const slashMenuRef = useRef<HTMLDivElement>(null);
+  const mentionMenuRef = useRef<HTMLDivElement>(null);
+  const projectSlotRef = useRef<HTMLDivElement>(null);
+  const permissionSlotRef = useRef<HTMLDivElement>(null);
+  const workflowSlotRef = useRef<HTMLDivElement>(null);
+  const thinkingSlotRef = useRef<HTMLDivElement>(null);
+  const modelTriggerRef = useRef<HTMLButtonElement>(null);
+  const modelPanelRef = useRef<HTMLDivElement>(null);
+
+  const updateDraftText = useCallback((next: string) => {
+    setDismissedSuggestionText(null);
+    setText(next);
+  }, []);
+
+  const updateModelMenuPosition = useCallback(() => {
+    const el = modelTriggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const panelWidth = Math.min(476, Math.max(280, window.innerWidth - 16));
+    const panelHeight = 368;
+    const spaceAbove = rect.top;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceAbove >= panelHeight || spaceAbove >= spaceBelow;
+
+    let left = rect.right - panelWidth;
+    if (left < 8) left = 8;
+    if (left + panelWidth > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - panelWidth - 8);
+    }
+
+    setModelMenuCoords(
+      openUpward
+        ? { placement: "top", bottom: window.innerHeight - rect.top + 6, left }
+        : { placement: "bottom", top: rect.bottom + 6, left },
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    if (openPopover !== "model") return;
+    updateModelMenuPosition();
+  }, [openPopover, updateModelMenuPosition]);
+
+  useEffect(() => {
+    const onGlobalClose = (e: Event) => {
+      const detail = (e as CustomEvent<{ source?: string }>).detail;
+      if (detail?.source !== "composer") {
+        setOpenPopover(null);
+      }
+    };
+    const onFocusComposer = () => {
+      textareaRef.current?.focus();
+    };
+    window.addEventListener("pic:close-popovers", onGlobalClose);
+    window.addEventListener("pic:focus-composer", onFocusComposer);
+    return () => {
+      window.removeEventListener("pic:close-popovers", onGlobalClose);
+      window.removeEventListener("pic:focus-composer", onFocusComposer);
+    };
+  }, []);
 
   useEffect(() => {
     if (!openPopover) return;
+    const isInsideActivePopover = (target: Node) => {
+      if (openPopover === "project") return Boolean(projectSlotRef.current?.contains(target));
+      if (openPopover === "permission") return Boolean(permissionSlotRef.current?.contains(target));
+      if (openPopover === "workflow") return Boolean(workflowSlotRef.current?.contains(target));
+      if (openPopover === "thinking") return Boolean(thinkingSlotRef.current?.contains(target));
+      return Boolean(
+        modelTriggerRef.current?.contains(target) || modelPanelRef.current?.contains(target),
+      );
+    };
     const onMouseDown = (e: MouseEvent) => {
-      if (composerRef.current && !composerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (!isInsideActivePopover(target)) {
         setOpenPopover(null);
       }
     };
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         setOpenPopover(null);
+        textareaRef.current?.focus();
       }
     };
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && isInsideActivePopover(e.target)) {
+        return;
+      }
+      setOpenPopover(null);
+    };
+    const onResize = () => setOpenPopover(null);
+
     window.addEventListener("mousedown", onMouseDown);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
     };
   }, [openPopover]);
 
   useEffect(() => {
     if (prefill) {
-      setText(prefill);
+      updateDraftText(prefill);
       setPrefill("");
       textareaRef.current?.focus();
     }
-  }, [prefill, setPrefill]);
+  }, [prefill, setPrefill, updateDraftText]);
 
   const isStreaming = Boolean(bucket?.state.isStreaming);
   const isReadOnly = Boolean(bucket?.state.readOnly);
@@ -298,9 +391,31 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
     if (!atMatch) return;
     const matchStr = atMatch[0];
     const startIdx = text.length - matchStr.length + (matchStr.startsWith(" ") || matchStr.startsWith("\n") ? 1 : 0);
-    setText(text.slice(0, startIdx) + insertValue);
+    updateDraftText(text.slice(0, startIdx) + insertValue);
     textareaRef.current?.focus();
   };
+
+  const showSlashSuggestions =
+    slashSuggestions.length > 0 && dismissedSuggestionText !== text;
+  const showMentionSuggestions =
+    mentionSuggestions.length > 0 && !showSlashSuggestions && dismissedSuggestionText !== text;
+
+  useEffect(() => {
+    if (!showSlashSuggestions && !showMentionSuggestions) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        inputShellRef.current?.contains(target) ||
+        slashMenuRef.current?.contains(target) ||
+        mentionMenuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setDismissedSuggestionText(text);
+    };
+    window.addEventListener("mousedown", onMouseDown);
+    return () => window.removeEventListener("mousedown", onMouseDown);
+  }, [showSlashSuggestions, showMentionSuggestions, text]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -375,6 +490,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
     }
     setHistoryCursor(-1);
     setHistoryDraft("");
+    setDismissedSuggestionText(null);
     setText("");
     setImages([]);
     setAttachedFiles([]);
@@ -390,13 +506,13 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
       const restored = await clearActiveQueue();
       await abortActiveRun();
       if (restored.length > 0 && !text) {
-        setText(restored.join("\n"));
+        updateDraftText(restored.join("\n"));
       }
     })();
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (slashSuggestions.length > 0) {
+    if (showSlashSuggestions) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setSlashIndex((i) => (i + 1) % slashSuggestions.length);
@@ -411,18 +527,18 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
         const picked = slashSuggestions[slashIndex];
         if (picked) {
           e.preventDefault();
-          setText(`/${picked.name} `);
+          updateDraftText(`/${picked.name} `);
           return;
         }
       }
       if (e.key === "Escape") {
         e.preventDefault();
-        setText("");
+        setDismissedSuggestionText(text);
         return;
       }
     }
 
-    if (mentionSuggestions.length > 0) {
+    if (showMentionSuggestions) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setMentionIndex((i) => (i + 1) % mentionSuggestions.length);
@@ -441,6 +557,11 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
           return;
         }
       }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setDismissedSuggestionText(text);
+        return;
+      }
     }
 
     if (e.key === "ArrowUp" && inputHistory.length > 0 && !text.includes("\n")) {
@@ -448,11 +569,11 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
       if (historyCursor === -1) {
         setHistoryDraft(text);
         setHistoryCursor(0);
-        setText(inputHistory[0]!);
+        updateDraftText(inputHistory[0]!);
       } else if (historyCursor + 1 < inputHistory.length) {
         const nextIdx = historyCursor + 1;
         setHistoryCursor(nextIdx);
-        setText(inputHistory[nextIdx]!);
+        updateDraftText(inputHistory[nextIdx]!);
       }
       return;
     }
@@ -461,11 +582,11 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
       e.preventDefault();
       if (historyCursor === 0) {
         setHistoryCursor(-1);
-        setText(historyDraft);
+        updateDraftText(historyDraft);
       } else {
         const nextIdx = historyCursor - 1;
         setHistoryCursor(nextIdx);
-        setText(inputHistory[nextIdx]!);
+        updateDraftText(inputHistory[nextIdx]!);
       }
       return;
     }
@@ -475,7 +596,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
       if (hasDraft && !isReadOnly) {
         void handleSend();
       }
-    } else if (e.key === "Escape" && isStreaming) {
+    } else if (e.key === "Escape" && isStreaming && !openPopover) {
       e.preventDefault();
       handleStop();
     }
@@ -513,6 +634,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
       if (bucket && (bucket.messages.length > 0 || bucket.workspaceId)) {
         await openOrResumeSession({ noProject: true });
       }
+      textareaRef.current?.focus();
       return;
     }
     selectWorkspace(workspaceId);
@@ -524,10 +646,19 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
         remoteDeviceId: targetWs.remoteDeviceId,
       });
     }
+    textareaRef.current?.focus();
   }
 
   const togglePopover = (kind: Exclude<PopoverKind, null>) => {
-    setOpenPopover((prev) => (prev === kind ? null : kind));
+    setOpenPopover((prev) => {
+      const next = prev === kind ? null : kind;
+      if (next) {
+        window.dispatchEvent(
+          new CustomEvent("pic:close-popovers", { detail: { source: "composer" } }),
+        );
+      }
+      return next;
+    });
   };
 
   const currentModelSpec = currentModel ? `${currentModel.provider}/${currentModel.id}` : "";
@@ -594,7 +725,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   const hasAttachments = images.length > 0 || attachedFiles.length > 0;
 
   return (
-    <div ref={composerRef} className={`relative w-full ${heroMode ? "" : "composer-fade pt-1"}`}>
+    <div className={`relative w-full ${heroMode ? "" : "composer-fade pt-1"}`}>
       <div className="mx-auto w-full max-w-3xl px-4 pb-3">
         {/* Queued messages bar */}
         {queueCount > 0 && (
@@ -623,8 +754,9 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
         )}
 
         {/* Slash Command Autocomplete */}
-        {slashSuggestions.length > 0 && (
+        {showSlashSuggestions && (
           <div
+            ref={slashMenuRef}
             className="macos-glass pic-popover-up-enter mb-2 max-h-52 overflow-y-auto rounded-2xl p-1.5"
             style={{
               background: "var(--bg-overlay)",
@@ -640,7 +772,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                   type="button"
                   onMouseEnter={() => setSlashIndex(idx)}
                   onClick={() => {
-                    setText(`/${cmd.name} `);
+                    updateDraftText(`/${cmd.name} `);
                     textareaRef.current?.focus();
                   }}
                   className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-1.5 text-left text-[12px] transition-colors"
@@ -661,8 +793,9 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
         )}
 
         {/* @ Mention Autocomplete (Files + Bots) */}
-        {mentionSuggestions.length > 0 && slashSuggestions.length === 0 && (
+        {showMentionSuggestions && (
           <div
+            ref={mentionMenuRef}
             className="macos-glass pic-popover-up-enter mb-2 max-h-52 overflow-y-auto rounded-2xl p-1.5"
             style={{
               background: "var(--bg-overlay)",
@@ -764,6 +897,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
         {/* Main Input Box with Drag-and-Drop & Merged Send/Stop Control */}
         <div
+          ref={inputShellRef}
           onDragOver={(e) => {
             e.preventDefault();
             setDragActive(true);
@@ -790,7 +924,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             value={text}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => updateDraftText(e.target.value)}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             placeholder={
@@ -886,7 +1020,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
               type="button"
               title="/commands"
               onClick={() => {
-                setText((prev) => (prev.startsWith("/") ? prev : "/" + prev));
+                updateDraftText(text.startsWith("/") ? text : "/" + text);
                 textareaRef.current?.focus();
               }}
               className="macos-pill-btn flex h-7 items-center gap-1 px-2 opacity-80 hover:bg-[var(--hover-bg)] hover:opacity-100"
@@ -896,7 +1030,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             </button>
 
             {/* Project Switcher (incl. No Project / Scratchpad) */}
-            <div className="relative">
+            <div ref={projectSlotRef} className="relative">
               <button
                 type="button"
                 title={msg.chat.projectSwitch}
@@ -1001,7 +1135,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             </div>
 
             {/* Permission Mode Selector */}
-            <div className="relative">
+            <div ref={permissionSlotRef} className="relative">
               <button
                 type="button"
                 title={msg.chat.permissionMode}
@@ -1034,6 +1168,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                         onClick={() => {
                           setOpenPopover(null);
                           void setSessionMode({ permissionMode: opt.value });
+                          textareaRef.current?.focus();
                         }}
                         className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
                         style={{
@@ -1060,7 +1195,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             </div>
 
             {/* Workflow Mode Selector (Standard / Plan / Goal) */}
-            <div className="relative">
+            <div ref={workflowSlotRef} className="relative">
               <button
                 type="button"
                 title={msg.chat.workflowMode}
@@ -1109,6 +1244,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                         onClick={() => {
                           setOpenPopover(null);
                           void setSessionMode({ workflowMode: opt.value });
+                          textareaRef.current?.focus();
                         }}
                         className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
                         style={{
@@ -1156,7 +1292,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
             {/* Model-Aware Thinking Level Picker */}
             {supportedThinkingLevels.length > 1 && (
-              <div className="relative">
+              <div ref={thinkingSlotRef} className="relative">
                 <button
                   type="button"
                   title={msg.chat.thinkingLevel}
@@ -1197,6 +1333,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                           } else {
                             void updatePiSettings({ defaultThinkingLevel: lvl });
                           }
+                          textareaRef.current?.focus();
                         }}
                         className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
                         style={{
@@ -1216,10 +1353,14 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             {/* Two-Column Model Picker */}
             <div className="relative">
               <button
+                ref={modelTriggerRef}
                 type="button"
                 onClick={() => togglePopover("model")}
                 className="macos-pill-btn flex h-7 max-w-[230px] items-center gap-1.5 px-2.5 font-medium opacity-90 hover:bg-[var(--hover-bg)] hover:opacity-100"
-                style={{ color: "var(--text-primary)" }}
+                style={{
+                  background: openPopover === "model" ? "var(--bg-surface-2)" : undefined,
+                  color: "var(--text-primary)",
+                }}
               >
                 <Cpu className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--pi-blue)" }} />
                 <span className="truncate">
@@ -1228,27 +1369,45 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                 <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
               </button>
 
-              {openPopover === "model" && (
-                <div className="absolute right-0 bottom-9 z-40">
-                  <TwoColumnModelPanel
-                    placement="top"
-                    value={currentModelSpec}
-                    models={models}
-                    onSelect={(_spec, modelObj) => {
-                      setOpenPopover(null);
-                      if (!modelObj) return;
-                      if (activeSessionId) {
-                        void setSessionModel(modelObj.provider, modelObj.id);
-                      } else {
-                        void updatePiSettings({
-                          defaultProvider: modelObj.provider,
-                          defaultModel: modelObj.id,
-                        });
-                      }
+              {openPopover === "model" &&
+                modelMenuCoords &&
+                typeof document !== "undefined" &&
+                createPortal(
+                  <div
+                    ref={modelPanelRef}
+                    className="fixed z-[70]"
+                    style={{
+                      top: modelMenuCoords.top,
+                      bottom: modelMenuCoords.bottom,
+                      left: modelMenuCoords.left,
                     }}
-                  />
-                </div>
-              )}
+                  >
+                    <TwoColumnModelPanel
+                      placement={modelMenuCoords.placement}
+                      value={currentModelSpec}
+                      models={models}
+                      onClose={() => {
+                        setOpenPopover(null);
+                        textareaRef.current?.focus();
+                      }}
+                      onSelect={(_spec, modelObj) => {
+                        setOpenPopover(null);
+                        if (modelObj) {
+                          if (activeSessionId) {
+                            void setSessionModel(modelObj.provider, modelObj.id);
+                          } else {
+                            void updatePiSettings({
+                              defaultProvider: modelObj.provider,
+                              defaultModel: modelObj.id,
+                            });
+                          }
+                        }
+                        textareaRef.current?.focus();
+                      }}
+                    />
+                  </div>,
+                  document.body,
+                )}
             </div>
           </div>
         </div>

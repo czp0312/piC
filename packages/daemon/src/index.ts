@@ -66,13 +66,17 @@ export async function startDaemon(options: CreateDaemonOptions = {}): Promise<{
   let listeningPort = options.port ?? 6789;
   const mobilePairing = new MobilePairingService(store, () => listeningPort);
 
+  let botsRef: BotService | null = null;
   const runtime = new PiSessionRuntime({
     agentDir,
     getPiBinaryPath: () => store.getAppSettings().piBinaryPath,
     resolveWorkspace: (id) => workspaces.getWorkspace(id),
     getArchivedSessionIds: () => store.getArchivedSessionIds(),
     getPinnedSessionIds: () => store.getPinnedSessionIds(),
-    getBotBySessionId: (sid) => store.getBots().find((b) => b.mainSessionId === sid)?.id,
+    getBotBySessionId: (sid) =>
+      store.getBots().find((b) => b.mainSessionId === sid || b.sessionIds.includes(sid))?.id,
+    getBotPromptPath: (botId) => botsRef?.getBotPromptPath(botId),
+    onBotSessionCreated: (botId, sid) => botsRef?.registerBotSession(botId, sid),
     getScratchpadDir: () => store.getScratchpadDir(),
     getSessionModesPath: () => store.getSessionModesPath(),
     getSessionMode: (sid) => store.getSessionMode(sid),
@@ -92,6 +96,7 @@ export async function startDaemon(options: CreateDaemonOptions = {}): Promise<{
   });
 
   const bots = new BotService(store, runtime, (id) => workspaces.getWorkspace(id));
+  botsRef = bots;
   const scheduler = new SchedulerService(store, runtime, {
     resolveWorkspace: (id) => workspaces.getWorkspace(id),
     getBot: (botId) => bots.getBot(botId),

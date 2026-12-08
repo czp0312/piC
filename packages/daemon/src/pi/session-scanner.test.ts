@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   appendSessionNameToFile,
   cloneDiskSessionFile,
+  createBranchedDiskSessionFile,
   exportTranscriptToMarkdown,
+  parseSessionSummary,
   parseSessionTranscript,
   readSessionHeaderCwd,
   rewriteSessionHeaderCwd,
@@ -94,5 +96,62 @@ describe("session-scanner", () => {
     expect(md).toContain("# Renamed Offline");
     expect(md).toContain("Hello pi");
     expect(md).toContain("World!");
+  });
+
+  it("creates branched disk sessions from assistant entries, middle user entries, first user entry, and synthetic client IDs", () => {
+    const dir = makeTempDir();
+    const cwdDir = path.join(dir, "repo");
+    fs.mkdirSync(cwdDir, { recursive: true });
+    const sourceFile = path.join(dir, "source.jsonl");
+
+    const lines = [
+      JSON.stringify({ type: "session", version: 3, id: "src-sess", timestamp: "2026-12-08T01:00:00.000Z", cwd: cwdDir }),
+      JSON.stringify({ type: "model_change", id: "mc1", parentId: null, timestamp: "2026-12-08T01:00:00.500Z", provider: "anthropic", modelId: "claude-sonnet-4" }),
+      JSON.stringify({ type: "message", id: "u1", parentId: "mc1", timestamp: "2026-12-08T01:00:01.000Z", message: { role: "user", content: [{ type: "text", text: "Step one" }], timestamp: 1000 } }),
+      JSON.stringify({ type: "message", id: "a1", parentId: "u1", timestamp: "2026-12-08T01:00:02.000Z", message: { role: "assistant", content: [{ type: "text", text: "Reply one" }], provider: "anthropic", model: "claude-sonnet-4", timestamp: 2000 } }),
+      JSON.stringify({ type: "message", id: "u2", parentId: "a1", timestamp: "2026-12-08T01:00:03.000Z", message: { role: "user", content: [{ type: "text", text: "Step two" }], timestamp: 3000 } }),
+      JSON.stringify({ type: "message", id: "a2", parentId: "u2", timestamp: "2026-12-08T01:00:04.000Z", message: { role: "assistant", content: [{ type: "text", text: "Reply two" }], provider: "anthropic", model: "claude-sonnet-4", timestamp: 4000 } }),
+    ];
+    fs.writeFileSync(sourceFile, lines.join("\n") + "\n", "utf8");
+
+    // 1. Branch "at" first assistant message -> retains u1 & a1 only
+    const atAssistantFile = path.join(dir, "branch-at-a1.jsonl");
+    const atRes = createBranchedDiskSessionFile(sourceFile, atAssistantFile, {
+      entryId: "a1",
+      position: "at",
+      newName: "Topic · 分支",
+    });
+    expect(atRes.selectedText).toBeUndefined();
+    const atSummary = parseSessionSummary(atAssistantFile);
+    expect(atSummary?.parentSession).toBe(sourceFile);
+    expect(atSummary?.name).toBe("Topic · 分支");
+    const atTranscript = parseSessionTranscript(atAssistantFile);
+    expect(atTranscript.messages.map((m) => m.id)).toEqual(["u1", "a1"]);
+
+    // 2. Branch "before" middle user message using synthetic client ID -> resolves u2 and keeps u1+a1
+    const beforeU2File = path.join(dir, "branch-before-u2.jsonl");
+    const beforeU2 = createBranchedDiskSessionFile(sourceFile, beforeU2File, {
+      entryId: "u-1765000000000",
+      position: "before",
+      messageRole: "user",
+      messageText: "Step two",
+      messageIndex: 2,
+      newName: "Retry U2 · 分支",
+    });
+    expect(beforeU2.selectedText).toBe("Step two");
+    const u2Transcript = parseSessionTranscript(beforeU2File);
+    expect(u2Transcript.messages.map((m) => m.id)).toEqual(["u1", "a1"]);
+
+    // 3. Branch "before" very first user message (retaining model_change ancestor)
+    const beforeU1File = path.join(dir, "branch-before-u1.jsonl");
+    const beforeU1 = createBranchedDiskSessionFile(sourceFile, beforeU1File, {
+      entryId: "u1",
+      position: "before",
+      newName: "Fresh · 分支",
+    });
+    expect(beforeU1.selectedText).toBe("Step one");
+    const u1Transcript = parseSessionTranscript(beforeU1File);
+    expect(u1Transcript.messages).toHaveLength(0);
+    expect(u1Transcript.model).toEqual({ provider: "anthropic", modelId: "claude-sonnet-4" });
   });
 });

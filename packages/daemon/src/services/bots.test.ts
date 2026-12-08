@@ -71,4 +71,20 @@ describe("BotService", () => {
     service.deleteBot(custom.id);
     expect(service.listBots()).toHaveLength(1);
   });
+
+  it("tracks multiple sessions per bot across resets, projects, and branches", () => {
+    const dataDir = makeTempDir();
+    const store = new ConfigStore(dataDir);
+    const service = new BotService(store, {} as PiSessionRuntime, () => undefined);
+
+    service.registerBotSession("primary", "sess-a");
+    service.registerBotSession("primary", "sess-b");
+    service.registerBotSession("primary", "sess-a");
+
+    const updated = service.getBot("primary")!;
+    expect(updated.sessionIds).toEqual(["sess-a", "sess-b"]);
+    expect(service.findBotIdBySessionId("sess-a")).toBe("primary");
+    expect(service.findBotIdBySessionId("sess-b")).toBe("primary");
+    expect(service.findBotIdBySessionId("unknown")).toBeUndefined();
+  });
 });

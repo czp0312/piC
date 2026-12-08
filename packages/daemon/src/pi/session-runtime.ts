@@ -24,8 +24,10 @@ import { PiRpcProcess, type PiRpcEventRecord, type PiRpcSpawnSpec } from "./json
 import {
   appendSessionNameToFile,
   cloneDiskSessionFile,
+  createBranchedDiskSessionFile,
   exportTranscriptToMarkdown,
   extractTextFromContent,
+  parseSessionSummary,
   parseSessionTranscript,
   readSessionHeaderCwd,
   rewriteSessionHeaderCwd,
@@ -80,6 +82,8 @@ export class PiSessionRuntime {
       getArchivedSessionIds?: () => string[];
       getPinnedSessionIds?: () => string[];
       getBotBySessionId?: (sessionId: string) => string | undefined;
+      getBotPromptPath?: (botId: string) => string | undefined;
+      onBotSessionCreated?: (botId: string, sessionId: string) => void;
       getScratchpadDir?: () => string;
       getSessionModesPath?: () => string;
       getSessionMode?: (
@@ -221,8 +225,10 @@ export class PiSessionRuntime {
     if (params.sessionId && this.sessions.has(params.sessionId)) {
       const existing = this.sessions.get(params.sessionId)!;
       if (existing.rpc.isAlive) {
-        if (params.botId && !existing.botId) {
-          existing.botId = params.botId;
+        const resolvedExistingBotId =
+          params.botId ?? existing.botId ?? this.options.getBotBySessionId?.(existing.id);
+        if (resolvedExistingBotId && !existing.botId) {
+          existing.botId = resolvedExistingBotId;
         }
         const rawState = await existing.rpc.getState();
         const state = await this.enrichSessionState(existing, rawState);
@@ -319,6 +325,13 @@ export class PiSessionRuntime {
     this.options.saveSessionMode?.(sessionId, { permissionMode, workflowMode });
     const modesFile = this.options.getSessionModesPath?.();
 
+    const resolvedBotId =
+      params.botId ??
+      (params.sessionId ? this.options.getBotBySessionId?.(params.sessionId) : undefined);
+    const resolvedAppendPromptPath =
+      params.appendSystemPromptPath ??
+      (resolvedBotId ? this.options.getBotPromptPath?.(resolvedBotId) : undefined);
+
     const canResumeFile = Boolean(
       params.sessionFile && (remoteDeviceId || fs.existsSync(params.sessionFile)),
     );
@@ -338,7 +351,7 @@ export class PiSessionRuntime {
             workflowMode,
             readOnly: true,
             missingCwd: headerCwd,
-            ...(params.botId ? { botId: params.botId } : {}),
+            ...(resolvedBotId ? { botId: resolvedBotId } : {}),
           },
           transcript,
           pendingDialogs: [],
@@ -361,8 +374,8 @@ export class PiSessionRuntime {
     if (params.name) {
       piArgs.push("--name", params.name);
     }
-    if (!remoteDeviceId && params.appendSystemPromptPath && fs.existsSync(params.appendSystemPromptPath)) {
-      piArgs.push("--append-system-prompt", params.appendSystemPromptPath);
+    if (!remoteDeviceId && resolvedAppendPromptPath && fs.existsSync(resolvedAppendPromptPath)) {
+      piArgs.push("--append-system-prompt", resolvedAppendPromptPath);
     }
 
     let spec: PiRpcSpawnSpec;
@@ -396,8 +409,8 @@ export class PiSessionRuntime {
       remoteDeviceId,
       sessionFile: params.sessionFile,
       name: params.name,
-      botId: params.botId,
-      appendSystemPromptPath: params.appendSystemPromptPath,
+      botId: resolvedBotId,
+      appendSystemPromptPath: resolvedAppendPromptPath,
       permissionMode,
       workflowMode,
       rpc,
@@ -454,6 +467,9 @@ export class PiSessionRuntime {
     }
 
     const state = await this.enrichSessionState(managed, rawState);
+    if (resolvedBotId) {
+      this.options.onBotSessionCreated?.(resolvedBotId, managed.id);
+    }
 
     let transcript: ParsedTranscript | null = null;
     if (managed.sessionFile && fs.existsSync(managed.sessionFile)) {
@@ -604,6 +620,15 @@ export class PiSessionRuntime {
   async fork(
     sessionId: string,
     entryId: string,
+    options?: {
+      position?: "at" | "before";
+      messageRole?: string;
+      messageText?: string;
+      messageIndex?: number;
+      branchName?: string;
+      branchSuffix?: string;
+      sessionFile?: string;
+    },
   ): Promise<{
     text?: string;
     cancelled: boolean;
@@ -612,12 +637,105 @@ export class PiSessionRuntime {
     state?: PiSessionState;
     transcript?: ParsedTranscript | null;
   }> {
-    const managed = this.getActiveSession(sessionId);
-    const res = await managed.rpc.fork(entryId);
+    const managed = this.sessions.get(sessionId);
+    const sourceFile =
+      managed?.sessionFile ||
+      options?.sessionFile ||
+      scanSessions(this.options.agentDir).find((s) => s.id === sessionId)?.filePath;
+    const position = options?.position ?? (options?.messageRole === "user" ? "before" : "at");
+
+    if (!managed?.remoteDeviceId && sourceFile && fs.existsSync(sourceFile)) {
+      const headerCwd = readSessionHeaderCwd(sourceFile);
+      const scratchDir = this.options.getScratchpadDir?.() || os.homedir();
+      const cwdOverride = !headerCwd || !fs.existsSync(headerCwd) ? scratchDir : undefined;
+
+      const sourceSummary = parseSessionSummary(sourceFile);
+      const baseRaw = (
+        options?.branchName ||
+        sourceSummary?.name ||
+        managed?.name ||
+        sourceSummary?.firstPrompt?.slice(0, 36) ||
+        "Session"
+      ).trim();
+      const suffix = options?.branchSuffix?.trim() || "分支";
+      const newName = options?.branchName
+        ? baseRaw
+        : `${baseRaw.replace(/\s*·\s*(?:分支|Branch)(?:\s+\d+)?$/i, "").trim() || baseRaw} · ${suffix}`;
+
+      const newSessionId = crypto.randomUUID();
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const targetFile = path.join(path.dirname(sourceFile), `${stamp}_${newSessionId}.jsonl`);
+      const branched = createBranchedDiskSessionFile(sourceFile, targetFile, {
+        entryId,
+        position,
+        messageRole: options?.messageRole,
+        messageText: options?.messageText,
+        messageIndex: options?.messageIndex,
+        newSessionId,
+        cwdOverride,
+        newName,
+      });
+
+      const botId = managed?.botId ?? this.options.getBotBySessionId?.(sessionId);
+      if (botId) {
+        this.options.onBotSessionCreated?.(botId, branched.sessionId);
+      }
+
+      const normHeaderCwd = headerCwd ? path.resolve(headerCwd).toLowerCase() : "";
+      const normScratch = path.resolve(scratchDir).toLowerCase();
+      const noProject = managed ? !managed.workspaceId : !normHeaderCwd || normHeaderCwd === normScratch;
+      const opened = await this.openSession({
+        sessionId: branched.sessionId,
+        sessionFile: branched.filePath,
+        workspaceId: managed?.workspaceId,
+        noProject,
+        cwd: cwdOverride || headerCwd || managed?.cwd,
+        botId,
+        permissionMode: managed?.permissionMode,
+        workflowMode: managed?.workflowMode,
+      });
+      return {
+        cancelled: false,
+        text: branched.selectedText,
+        newSessionId: opened.sessionId,
+        sessionFile: opened.state.sessionFile || branched.filePath,
+        state: opened.state,
+        transcript: opened.transcript,
+      };
+    }
+
+    const active = this.getActiveSession(sessionId);
+    let resolvedEntryId = entryId;
+    if (
+      !entryId ||
+      entryId.startsWith("u-") ||
+      entryId.startsWith("a-") ||
+      entryId.startsWith("live-")
+    ) {
+      const forkList = await active.rpc.getForkMessages().catch(() => ({ messages: [] }));
+      const needle = (options?.messageText ?? "").replace(/\s+/g, " ").trim();
+      const matched = needle
+        ? forkList.messages.find((m) => m.text.replace(/\s+/g, " ").trim() === needle)
+        : undefined;
+      if (matched) {
+        resolvedEntryId = matched.entryId;
+      } else if (
+        typeof options?.messageIndex === "number" &&
+        forkList.messages[options.messageIndex]
+      ) {
+        resolvedEntryId = forkList.messages[options.messageIndex]!.entryId;
+      }
+    }
+
+    const res = await active.rpc.fork(resolvedEntryId);
     if (res.cancelled) {
       return res;
     }
-    const branched = await this.finalizeBranchedSession(managed, sessionId);
+    const branched = await this.finalizeBranchedSession(active, sessionId);
+    const botId = active.botId ?? this.options.getBotBySessionId?.(sessionId);
+    if (botId && branched.newSessionId) {
+      this.options.onBotSessionCreated?.(botId, branched.newSessionId);
+    }
     return { ...res, ...branched };
   }
 
@@ -634,6 +752,10 @@ export class PiSessionRuntime {
       return res;
     }
     const branched = await this.finalizeBranchedSession(managed, sessionId);
+    const botId = managed.botId ?? this.options.getBotBySessionId?.(sessionId);
+    if (botId && branched.newSessionId) {
+      this.options.onBotSessionCreated?.(botId, branched.newSessionId);
+    }
     return { ...res, ...branched };
   }
 
@@ -836,12 +958,17 @@ export class PiSessionRuntime {
       cwdOverride,
       newName: params.name,
     });
+    const botId = this.options.getBotBySessionId?.(params.sessionId);
+    if (botId) {
+      this.options.onBotSessionCreated?.(botId, cloned.sessionId);
+    }
     const opened = await this.openSession({
       sessionId: cloned.sessionId,
       sessionFile: cloned.filePath,
       workspaceId: params.workspaceId,
       noProject: params.noProject,
       cwd: cwdOverride || headerCwd,
+      botId,
     });
     return {
       cancelled: false,

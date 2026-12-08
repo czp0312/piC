@@ -95,6 +95,7 @@ const SessionRow = memo(function SessionRow({
   active,
   menuOpen,
   isRenaming,
+  bot,
   msg,
   onSelect,
   onOpenMenu,
@@ -105,6 +106,7 @@ const SessionRow = memo(function SessionRow({
   active: boolean;
   menuOpen: boolean;
   isRenaming: boolean;
+  bot?: BotProfile;
   msg: TranslationDict;
   onSelect: () => void;
   onOpenMenu: (x: number, y: number) => void;
@@ -183,6 +185,11 @@ const SessionRow = memo(function SessionRow({
             border: sess.isRunning || active ? "none" : "1px solid var(--text-tertiary)",
           }}
         />
+        {bot && (
+          <span title={bot.name} className="inline-flex shrink-0 items-center">
+            <BotPortrait portrait={bot.portrait} color={bot.color} size={15} />
+          </span>
+        )}
         {sess.pinned && (
           <Pin className="h-2.5 w-2.5 shrink-0" style={{ color: "var(--pi-gold-ink)" }} />
         )}
@@ -309,11 +316,36 @@ export function Sidebar() {
         setConfirmDeleteSessId(null);
       }
     };
+    const onScroll = (e: Event) => {
+      const target = e.target;
+      if (
+        target instanceof Node &&
+        (projectMenuRef.current?.contains(target) ||
+          sessionMenuRef.current?.contains(target) ||
+          projectsViewMenuRef.current?.contains(target))
+      ) {
+        return;
+      }
+      setProjectMenu(null);
+      setSessionMenu(null);
+      setProjectsViewMenu(null);
+      setConfirmDeleteSessId(null);
+    };
+    const onResize = () => {
+      setProjectMenu(null);
+      setSessionMenu(null);
+      setProjectsViewMenu(null);
+      setConfirmDeleteSessId(null);
+    };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
     };
   }, [projectMenu, sessionMenu, projectsViewMenu]);
 
@@ -373,10 +405,12 @@ export function Sidebar() {
   const getSessionsForWorkspace = (ws: WorkspaceEntry): SessionSummary[] =>
     sessionsByWs.get(ws.id) ?? [];
 
+  const botsById = useMemo(() => new Map(bots.map((b) => [b.id, b])), [bots]);
+
   const scratchpadSessions = useMemo(
     () =>
       sessions.filter((s) => {
-        if (s.archived || s.botId) return false;
+        if (s.archived) return false;
         if (s.isScratchpad) return true;
         if (s.workspaceId && workspaces.some((w) => w.id === s.workspaceId)) return false;
         const normCwd = (s.cwd || "").replace(/\\/g, "/").toLowerCase();
@@ -526,6 +560,7 @@ export function Sidebar() {
       active={viewMode === "chat" && activeSessionId === sess.id}
       menuOpen={sessionMenu?.session.id === sess.id}
       isRenaming={renamingSessionId === sess.id}
+      bot={sess.botId ? botsById.get(sess.botId) : undefined}
       msg={msg}
       onSelect={() =>
         void openOrResumeSession({
@@ -866,8 +901,22 @@ export function Sidebar() {
                   viewMode === "chat" &&
                   Boolean(activeSessionId) &&
                   (activeSessionId === bot.mainSessionId ||
+                    bot.sessionIds.includes(activeSessionId!) ||
                     sessions.find((s) => s.id === activeSessionId)?.botId === bot.id);
                 const isBotConfigActive = viewMode === "bots" && activeBotId === bot.id;
+                const isBotRunning = sessions.some(
+                  (s) =>
+                    s.isRunning &&
+                    (s.botId === bot.id ||
+                      s.id === bot.mainSessionId ||
+                      bot.sessionIds.includes(s.id)),
+                );
+                const boundWsName = bot.workspaceId
+                  ? activeWorkspaces.find((w) => w.id === bot.workspaceId)?.name
+                  : undefined;
+                const botTooltip = `${bot.name} · ${boundWsName || msg.bots.noWorkspace}${
+                  bot.delegationNote ? ` — ${bot.delegationNote}` : ""
+                }`;
                 return (
                   <div
                     key={bot.id}
@@ -882,6 +931,7 @@ export function Sidebar() {
                   >
                     <button
                       type="button"
+                      title={botTooltip}
                       onClick={() => void openBotChat(bot.id, false)}
                       className="flex w-full items-center gap-2 px-2 py-1.5 text-left"
                     >
@@ -889,7 +939,7 @@ export function Sidebar() {
                         portrait={bot.portrait}
                         color={bot.color}
                         size={24}
-                        active={isBotChatActive}
+                        active={isBotChatActive || isBotRunning}
                       />
                       <span
                         className="min-w-0 flex-1 truncate text-[12px] font-medium"
@@ -1542,6 +1592,33 @@ export function Sidebar() {
               <Plus className="h-3.5 w-3.5" />
               <span>{msg.sidebar.newProjectSession}</span>
             </button>
+
+            {botsEnabled && bots.length > 0 && (
+              <div className="my-1 pt-1" style={{ borderTop: "0.5px solid var(--divider)" }}>
+                <div
+                  className="px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                  style={{ color: "var(--text-tertiary)" }}
+                >
+                  {msg.sidebar.chatWithBot}
+                </div>
+                {bots.slice(0, 3).map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => {
+                      const ws = projectMenu.workspace;
+                      setProjectMenu(null);
+                      void openBotChat(b.id, true, ws.id);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    <BotPortrait portrait={b.portrait} color={b.color} size={16} />
+                    <span className="truncate">{b.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             <button
               type="button"

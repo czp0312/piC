@@ -48,18 +48,30 @@ function formatCompactCount(n: number): string {
 
 const UserBubble = memo(function UserBubble({
   messageId,
+  messageIndex,
   text,
   msg,
   canFork,
+  forking,
   onEditResend,
   onFork,
 }: {
   messageId: string;
+  messageIndex: number;
   text: string;
   msg: TranslationDict;
   canFork?: boolean;
+  forking?: boolean;
   onEditResend?: (text: string) => void;
-  onFork?: (entryId: string) => void;
+  onFork?: (
+    entryId: string,
+    meta: {
+      position: "at" | "before";
+      messageRole: ChatMessage["role"];
+      messageText: string;
+      messageIndex: number;
+    },
+  ) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -93,7 +105,7 @@ const UserBubble = memo(function UserBubble({
         )}
       </div>
 
-      <div className="mt-1 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+      <div className="mt-1 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
         <button
           type="button"
           onClick={() => {
@@ -121,8 +133,16 @@ const UserBubble = memo(function UserBubble({
         {canFork && onFork && (
           <button
             type="button"
-            onClick={() => onFork(messageId)}
-            className="macos-pill-btn flex items-center gap-1 px-2 py-0.5 text-[10.5px] hover:bg-[var(--hover-bg)]"
+            disabled={forking}
+            onClick={() =>
+              onFork(messageId, {
+                position: "before",
+                messageRole: "user",
+                messageText: text,
+                messageIndex,
+              })
+            }
+            className="macos-pill-btn flex items-center gap-1 px-2 py-0.5 text-[10.5px] hover:bg-[var(--hover-bg)] disabled:opacity-45"
             style={{ color: "var(--text-tertiary)" }}
           >
             <GitFork className="h-3 w-3" />
@@ -136,23 +156,35 @@ const UserBubble = memo(function UserBubble({
 
 const AssistantMessageView = memo(function AssistantMessageView({
   message,
+  messageIndex,
   toolResultsByCallId,
   liveTools,
   isStreamingMsg,
   msg,
   canFork,
+  forking,
   regenPrompt,
   onFork,
   onRegenerate,
 }: {
   message: ChatMessage;
+  messageIndex: number;
   toolResultsByCallId: Map<string, ChatMessage>;
   liveTools: Record<string, LiveToolExecution>;
   isStreamingMsg?: boolean;
   msg: TranslationDict;
   canFork?: boolean;
+  forking?: boolean;
   regenPrompt?: string;
-  onFork?: (entryId: string) => void;
+  onFork?: (
+    entryId: string,
+    meta: {
+      position: "at" | "before";
+      messageRole: ChatMessage["role"];
+      messageText: string;
+      messageIndex: number;
+    },
+  ) => void;
   onRegenerate?: (promptText: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -239,7 +271,7 @@ const AssistantMessageView = memo(function AssistantMessageView({
       {fullMarkdown && <MarkdownBlock content={fullMarkdown} />}
       {!isStreamingMsg && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <div className="flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+          <div className="flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
             {fullMarkdown && (
               <button
                 type="button"
@@ -269,8 +301,16 @@ const AssistantMessageView = memo(function AssistantMessageView({
             {canFork && onFork && (
               <button
                 type="button"
-                onClick={() => onFork(message.id)}
-                className="macos-pill-btn flex items-center gap-1 px-2 py-0.5 text-[10.5px] hover:bg-[var(--hover-bg)]"
+                disabled={forking}
+                onClick={() =>
+                  onFork(message.id, {
+                    position: "at",
+                    messageRole: "assistant",
+                    messageText: fullMarkdown,
+                    messageIndex,
+                  })
+                }
+                className="macos-pill-btn flex items-center gap-1 px-2 py-0.5 text-[10.5px] hover:bg-[var(--hover-bg)] disabled:opacity-45"
                 style={{ color: "var(--text-tertiary)" }}
               >
                 <GitFork className="h-3 w-3" />
@@ -556,11 +596,25 @@ export function ChatWorkbench() {
   const canForkMessages = Boolean(activeSessionId && !bucket?.state.isStreaming && !isReadOnlyMissingDir);
   const canRegenMessages = Boolean(!bucket?.state.isStreaming && !isReadOnlyMissingDir);
 
+  const [forkingMessageId, setForkingMessageId] = useState<string | null>(null);
+
   const handleForkMessage = useCallback(
-    (entryId: string) => {
-      void forkFromMessage(entryId);
+    (
+      entryId: string,
+      meta: {
+        position: "at" | "before";
+        messageRole: ChatMessage["role"];
+        messageText: string;
+        messageIndex: number;
+      },
+    ) => {
+      if (forkingMessageId) return;
+      setForkingMessageId(entryId);
+      void forkFromMessage(entryId, meta).finally(() => {
+        setForkingMessageId(null);
+      });
     },
-    [forkFromMessage],
+    [forkFromMessage, forkingMessageId],
   );
 
   const handleEditResend = useCallback(
@@ -879,9 +933,11 @@ export function ChatWorkbench() {
                       <UserBubble
                         key={m.id}
                         messageId={m.id}
+                        messageIndex={idx}
                         text={text}
                         msg={msg}
                         canFork={canForkMessages}
+                        forking={forkingMessageId === m.id}
                         onEditResend={handleEditResend}
                         onFork={handleForkMessage}
                       />
@@ -908,11 +964,13 @@ export function ChatWorkbench() {
                     <AssistantMessageView
                       key={m.id}
                       message={m}
+                      messageIndex={idx}
                       toolResultsByCallId={toolResultsByCallId}
                       liveTools={isStreamingMsg ? (bucket?.tools ?? EMPTY_LIVE_TOOLS) : EMPTY_LIVE_TOOLS}
                       isStreamingMsg={isStreamingMsg}
                       msg={msg}
                       canFork={canForkMessages}
+                      forking={forkingMessageId === m.id}
                       regenPrompt={prevUserText}
                       onRegenerate={handleRegenerate}
                       onFork={handleForkMessage}
