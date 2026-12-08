@@ -5,7 +5,6 @@ import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, SettingsRow, ToggleSwitch } from "../../common/BrandMark.js";
 import { SelectDropdown, type SelectOption } from "../../common/SelectDropdown.js";
-import { UpdatesCard } from "./UpdatesCard.js";
 
 const CUSTOM_VALUE = "__pic_custom__";
 
@@ -394,8 +393,6 @@ export function GeneralSection() {
           />
         </SettingsRow>
       </SettingsCard>
-
-      <UpdatesCard />
     </div>
   );
 }
