@@ -84,6 +84,7 @@ export class WorkspaceService {
     );
     if (existing) {
       existing.lastOpenedAt = new Date().toISOString();
+      existing.archived = false;
       if (params.name) existing.name = params.name;
       this.store.saveWorkspaces(list);
       return existing;
@@ -102,6 +103,7 @@ export class WorkspaceService {
       remoteDeviceId: params.remoteDeviceId,
       deviceLabel,
       pinned: Boolean(params.pinned),
+      archived: false,
       lastOpenedAt: new Date().toISOString(),
       trusted: true,
     };
@@ -112,7 +114,7 @@ export class WorkspaceService {
 
   updateWorkspace(
     id: string,
-    patch: { name?: string; pinned?: boolean; trusted?: boolean },
+    patch: { name?: string; pinned?: boolean; trusted?: boolean; archived?: boolean },
   ): WorkspaceEntry {
     const list = this.store.getWorkspaces();
     const target = list.find((w) => w.id === id);
@@ -120,6 +122,7 @@ export class WorkspaceService {
     if (patch.name !== undefined) target.name = patch.name.trim() || target.name;
     if (patch.pinned !== undefined) target.pinned = patch.pinned;
     if (patch.trusted !== undefined) target.trusted = patch.trusted;
+    if (patch.archived !== undefined) target.archived = patch.archived;
     target.lastOpenedAt = new Date().toISOString();
     this.store.saveWorkspaces(list);
     return target;

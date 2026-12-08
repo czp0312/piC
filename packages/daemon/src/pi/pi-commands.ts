@@ -1,7 +1,9 @@
 import { execFile, spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { promisify } from "node:util";
-import type { InstalledPackageInfo, PiModel } from "@pic/protocol";
-import { resolvePiExecutable } from "./cli-locator.js";
+import type { InstalledPackageInfo, PiModel, PiPackageFilter } from "@pic/protocol";
+import { resolveAgentDir, resolvePiExecutable } from "./cli-locator.js";
 import type { PiConfigManager } from "./pi-config.js";
 
 const execFileAsync = promisify(execFile);
@@ -10,6 +12,115 @@ export interface CliCommandResult {
   exitCode: number;
   stdout: string;
   stderr: string;
+}
+
+const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
+const ANSI_PATTERN = new RegExp(
+  `${ESC}\\[[0-9;?]*[ -/]*[@-~]|${ESC}\\][^${BEL}]*${BEL}`,
+  "g",
+);
+
+export function stripAnsi(text: string): string {
+  return text.replace(ANSI_PATTERN, "");
+}
+
+/** Remove pnpm-injected npm_config_* / PNPM_* vars that trigger npm warnings or broken registries. */
+export function buildCleanChildEnv(
+  agentDir?: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const cleaned: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(baseEnv)) {
+    if (v === undefined) continue;
+    if (/^(npm_config_|npm_lifecycle_|npm_package_|PNPM_)/i.test(k)) {
+      continue;
+    }
+    cleaned[k] = v;
+  }
+  cleaned.NO_COLOR = "1";
+  cleaned.FORCE_COLOR = "0";
+  if (agentDir) {
+    cleaned.PI_CODING_AGENT_DIR = agentDir;
+  }
+  return cleaned;
+}
+
+export function resolveNpmCliScript(): string | null {
+  const candidates: string[] = [
+    path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js"),
+    path.resolve(path.dirname(process.execPath), "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+  ];
+  for (const rawDir of (process.env.PATH ?? "").split(path.delimiter)) {
+    const dir = rawDir.trim().replace(/^"|"$/g, "");
+    if (!dir) continue;
+    candidates.push(
+      path.join(dir, "node_modules", "npm", "bin", "npm-cli.js"),
+      path.resolve(dir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+    );
+  }
+  if (process.platform === "win32") {
+    const programFiles = process.env.ProgramFiles || "C:\\Program Files";
+    const appData = process.env.APPDATA || "";
+    candidates.push(
+      path.join(programFiles, "nodejs", "node_modules", "npm", "bin", "npm-cli.js"),
+      ...(appData
+        ? [path.join(appData, "npm", "node_modules", "npm", "bin", "npm-cli.js")]
+        : []),
+    );
+  } else {
+    candidates.push(
+      "/usr/local/lib/node_modules/npm/bin/npm-cli.js",
+      "/usr/lib/node_modules/npm/bin/npm-cli.js",
+    );
+  }
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    } catch {
+      // Skip inaccessible candidate
+    }
+  }
+  return null;
+}
+
+function cleanCliErrorText(stderr: string, fallback: string): string {
+  const plain = stripAnsi(stderr).trim();
+  if (!plain) return fallback;
+  const errLines = plain
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !/^npm warn\b/i.test(l));
+  if (errLines.length > 0) {
+    return errLines.slice(0, 8).join("\n");
+  }
+  return plain;
+}
+
+function isNpmPackageSource(source: string): boolean {
+  const trimmed = source.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("npm:")) return true;
+  if (
+    trimmed.startsWith("git:") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("./") ||
+    trimmed.startsWith("../") ||
+    trimmed.startsWith("~") ||
+    /^[a-zA-Z]:[\\/]/.test(trimmed)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function toCanonicalPackageSource(source: string): string {
+  const trimmed = source.trim();
+  return trimmed.startsWith("npm:") ? trimmed : `npm:${trimmed}`;
 }
 
 export async function runPiCliCommand(
@@ -30,18 +141,19 @@ export async function runPiCliCommand(
       cwd: options?.cwd,
       timeout: options?.timeoutMs ?? 60_000,
       windowsHide: true,
-      env: {
-        ...process.env,
-        ...(options?.agentDir ? { PI_CODING_AGENT_DIR: options.agentDir } : {}),
-      },
+      env: buildCleanChildEnv(options?.agentDir),
     });
-    return { exitCode: 0, stdout, stderr };
+    return {
+      exitCode: 0,
+      stdout: stripAnsi(stdout),
+      stderr: stripAnsi(stderr),
+    };
   } catch (err) {
     const e = err as { code?: number; stdout?: string; stderr?: string; message?: string };
     return {
       exitCode: typeof e.code === "number" ? e.code : 1,
-      stdout: e.stdout ?? "",
-      stderr: e.stderr ?? e.message ?? "Command failed",
+      stdout: stripAnsi(e.stdout ?? ""),
+      stderr: cleanCliErrorText(e.stderr ?? e.message ?? "", "Command failed"),
     };
   }
 }
@@ -94,8 +206,81 @@ export function listInstalledPackages(
 
 export async function installPiPackage(
   source: string,
-  options?: { local?: boolean; cwd?: string; customBinaryPath?: string; agentDir?: string },
+  options?: {
+    local?: boolean;
+    cwd?: string;
+    customBinaryPath?: string;
+    agentDir?: string;
+    config?: PiConfigManager;
+  },
 ): Promise<CliCommandResult> {
+  const npmCli = isNpmPackageSource(source) ? resolveNpmCliScript() : null;
+  if (npmCli) {
+    const scope = options?.local && options?.cwd ? "project" : "user";
+    const resolvedAgentDir = options?.agentDir || resolveAgentDir();
+    const npmDir =
+      scope === "project" && options?.cwd
+        ? path.join(options.cwd, ".pi", "npm")
+        : path.join(resolvedAgentDir, "npm");
+    fs.mkdirSync(npmDir, { recursive: true });
+    const pkgJsonPath = path.join(npmDir, "package.json");
+    if (!fs.existsSync(pkgJsonPath)) {
+      fs.writeFileSync(pkgJsonPath, '{"private":true}\n', "utf8");
+    }
+    const installRoot = fs.realpathSync(npmDir);
+    const npmSpec = source.trim().startsWith("npm:") ? source.trim().slice(4) : source.trim();
+    const childEnv = buildCleanChildEnv(resolvedAgentDir);
+    childEnv.ELECTRON_RUN_AS_NODE = "1";
+    try {
+      const { stdout, stderr } = await execFileAsync(
+        process.execPath,
+        [
+          npmCli,
+          "install",
+          npmSpec,
+          "--prefix",
+          installRoot,
+          "--omit=dev",
+          "--legacy-peer-deps",
+          "--no-audit",
+          "--no-fund",
+        ],
+        {
+          cwd: options?.cwd || installRoot,
+          timeout: 120_000,
+          windowsHide: true,
+          env: childEnv,
+        },
+      );
+      if (options?.config) {
+        const current = options.config.getSettings(scope, options.cwd);
+        const existing = current.packages ?? [];
+        const canonical = toCanonicalPackageSource(source);
+        const targetId = normalizePackageId(canonical);
+        const alreadyPresent = existing.some((entry) => {
+          const src = typeof entry === "string" ? entry : entry.source;
+          return normalizePackageId(src) === targetId;
+        });
+        if (!alreadyPresent) {
+          const nextPackages: PiPackageFilter[] = [...existing, canonical];
+          options.config.updateSettings(scope, { packages: nextPackages }, options.cwd);
+        }
+      }
+      return {
+        exitCode: 0,
+        stdout: stripAnsi(stdout),
+        stderr: stripAnsi(stderr),
+      };
+    } catch (err) {
+      const e = err as { code?: number; stdout?: string; stderr?: string; message?: string };
+      return {
+        exitCode: typeof e.code === "number" ? e.code : 1,
+        stdout: stripAnsi(e.stdout ?? ""),
+        stderr: cleanCliErrorText(e.stderr ?? e.message ?? "", "Package installation failed"),
+      };
+    }
+  }
+
   const args = ["install", source];
   if (options?.local) args.push("-l");
   return runPiCliCommand(args, options);
@@ -103,8 +288,71 @@ export async function installPiPackage(
 
 export async function removePiPackage(
   source: string,
-  options?: { local?: boolean; cwd?: string; customBinaryPath?: string; agentDir?: string },
+  options?: {
+    local?: boolean;
+    cwd?: string;
+    customBinaryPath?: string;
+    agentDir?: string;
+    config?: PiConfigManager;
+  },
 ): Promise<CliCommandResult> {
+  const npmCli = isNpmPackageSource(source) ? resolveNpmCliScript() : null;
+  if (npmCli) {
+    const scope = options?.local && options?.cwd ? "project" : "user";
+    const resolvedAgentDir = options?.agentDir || resolveAgentDir();
+    const npmDir =
+      scope === "project" && options?.cwd
+        ? path.join(options.cwd, ".pi", "npm")
+        : path.join(resolvedAgentDir, "npm");
+    const pkgId = normalizePackageId(source);
+    const childEnv = buildCleanChildEnv(resolvedAgentDir);
+    childEnv.ELECTRON_RUN_AS_NODE = "1";
+    try {
+      const result = fs.existsSync(npmDir)
+        ? await execFileAsync(
+            process.execPath,
+            [
+              npmCli,
+              "uninstall",
+              pkgId,
+              "--prefix",
+              fs.realpathSync(npmDir),
+              "--legacy-peer-deps",
+              "--no-audit",
+              "--no-fund",
+            ],
+            {
+              cwd: options?.cwd || npmDir,
+              timeout: 60_000,
+              windowsHide: true,
+              env: childEnv,
+            },
+          )
+        : { stdout: "", stderr: "" };
+      if (options?.config) {
+        const current = options.config.getSettings(scope, options.cwd);
+        const existing = current.packages ?? [];
+        const nextPackages = existing.filter((entry) => {
+          const src = typeof entry === "string" ? entry : entry.source;
+          return normalizePackageId(src) !== pkgId;
+        });
+        options.config.updateSettings(scope, { packages: nextPackages }, options.cwd);
+      }
+      return {
+        exitCode: 0,
+        stdout: stripAnsi(result.stdout),
+        stderr: stripAnsi(result.stderr),
+      };
+    } catch (err) {
+      const e = err as { code?: number; stdout?: string; stderr?: string; message?: string };
+      return {
+        exitCode: typeof e.code === "number" ? e.code : 1,
+        stdout: stripAnsi(e.stdout ?? ""),
+        stderr: cleanCliErrorText(e.stderr ?? e.message ?? "", "Package removal failed"),
+      };
+    }
+  }
+
   const args = ["remove", source];
   if (options?.local) args.push("-l");
   return runPiCliCommand(args, options);
@@ -267,6 +515,7 @@ export async function listAvailablePiModels(options?: {
           provider,
           api: cm.api || existing?.api,
           reasoning: cm.reasoning ?? existing?.reasoning,
+          thinkingLevelMap: cm.thinkingLevelMap ?? existing?.thinkingLevelMap,
           input: cm.input ?? existing?.input,
           contextWindow: cm.contextWindow ?? existing?.contextWindow,
           maxTokens: cm.maxTokens ?? existing?.maxTokens,

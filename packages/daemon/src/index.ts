@@ -14,6 +14,7 @@ import { TerminalService } from "./services/terminal.js";
 import { WorkspaceService } from "./services/workspace.js";
 
 export * from "./config-store.js";
+export * from "./pi/catalog-market.js";
 export * from "./pi/cli-locator.js";
 export * from "./pi/jsonl-rpc.js";
 export * from "./pi/marketplace.js";
@@ -56,6 +57,8 @@ export async function startDaemon(options: CreateDaemonOptions = {}): Promise<{
   const terminal = new TerminalService();
   const capabilities = new CapabilitiesService(store, piConfig);
 
+  resources.ensureManagedExtension();
+
   let listeningPort = options.port ?? 6789;
   const mobilePairing = new MobilePairingService(store, () => listeningPort);
 
@@ -63,6 +66,18 @@ export async function startDaemon(options: CreateDaemonOptions = {}): Promise<{
     agentDir,
     getPiBinaryPath: () => store.getAppSettings().piBinaryPath,
     resolveWorkspace: (id) => workspaces.getWorkspace(id),
+    getArchivedSessionIds: () => store.getArchivedSessionIds(),
+    getScratchpadDir: () => store.getScratchpadDir(),
+    getSessionModesPath: () => store.getSessionModesPath(),
+    getSessionMode: (sid) => store.getSessionMode(sid),
+    saveSessionMode: (sid, patch) => store.saveSessionMode(sid, patch),
+    getDefaultModes: () => {
+      const s = store.getAppSettings();
+      return {
+        permissionMode: s.defaultPermissionMode ?? "auto",
+        workflowMode: s.defaultWorkflowMode ?? "default",
+      };
+    },
     resolveRemoteSpawn: async (deviceId, cwd, piArgs) => {
       const dev = remoteDevices.getDevice(deviceId);
       if (!dev) throw new Error(`Remote device not found: ${deviceId}`);

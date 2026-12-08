@@ -123,15 +123,7 @@ function createWindow(): void {
     minHeight: 620,
     show: false,
     titleBarStyle: "hidden",
-    ...(process.platform === "darwin"
-      ? { trafficLightPosition: { x: 14, y: 14 } }
-      : {
-          titleBarOverlay: {
-            color: "#00000000",
-            symbolColor: isDark ? "#eae7e3" : "#2f2c29",
-            height: 40,
-          },
-        }),
+    ...(process.platform === "darwin" ? { trafficLightPosition: { x: 14, y: 14 } } : {}),
     backgroundColor: isDark ? "#151413" : "#ebe7e4",
     title: "piC",
     webPreferences: {
@@ -145,17 +137,19 @@ function createWindow(): void {
   const onThemeUpdate = (): void => {
     const darkNow = nativeTheme.shouldUseDarkColors;
     win.setBackgroundColor(darkNow ? "#151413" : "#ebe7e4");
-    if (process.platform === "win32" && typeof win.setTitleBarOverlay === "function") {
-      win.setTitleBarOverlay({
-        color: "#00000000",
-        symbolColor: darkNow ? "#eae7e3" : "#2f2c29",
-        height: 40,
-      });
-    }
   };
   nativeTheme.on("updated", onThemeUpdate);
+  const onMaximizeChange = (): void => {
+    if (!win.isDestroyed()) {
+      win.webContents.send("pic:window-maximized-changed", win.isMaximized());
+    }
+  };
+  win.on("maximize", onMaximizeChange);
+  win.on("unmaximize", onMaximizeChange);
   win.on("closed", () => {
     nativeTheme.off("updated", onThemeUpdate);
+    win.off("maximize", onMaximizeChange);
+    win.off("unmaximize", onMaximizeChange);
   });
 
   mainWindow = win;
@@ -210,6 +204,28 @@ function registerIpcHandlers(): void {
     chromeVersion: process.versions.chrome,
     nodeVersion: process.versions.node,
   }));
+
+  ipcMain.handle("pic:window-minimize", () => {
+    mainWindow?.minimize();
+  });
+
+  ipcMain.handle("pic:window-toggle-maximize", () => {
+    if (!mainWindow) return false;
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    } else {
+      mainWindow.maximize();
+    }
+    return mainWindow.isMaximized();
+  });
+
+  ipcMain.handle("pic:window-close", () => {
+    mainWindow?.close();
+  });
+
+  ipcMain.handle("pic:window-is-maximized", () => {
+    return mainWindow?.isMaximized() ?? false;
+  });
 }
 
 app.whenReady().then(async () => {

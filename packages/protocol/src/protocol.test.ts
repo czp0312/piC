@@ -8,6 +8,7 @@ import {
   WorkspaceEntrySchema,
   decodePairingOffer,
   encodePairingOffer,
+  getSupportedThinkingLevels,
   type PairingOfferV1,
 } from "./index.js";
 
@@ -93,5 +94,33 @@ describe("@pic/protocol", () => {
       isDirectory: true,
     });
     expect(dir.isDirectory).toBe(true);
+  });
+
+  it("filters supported thinking levels accurately per model capabilities", () => {
+    expect(
+      getSupportedThinkingLevels({ id: "gpt-4o-mini", provider: "openai", reasoning: false }),
+    ).toEqual(["off"]);
+
+    expect(
+      getSupportedThinkingLevels({ id: "deepseek-r1", provider: "deepseek", reasoning: true }),
+    ).toEqual(["off", "minimal", "low", "medium", "high"]);
+
+    expect(
+      getSupportedThinkingLevels({
+        id: "claude-opus-4-6",
+        provider: "anthropic",
+        reasoning: true,
+        thinkingLevelMap: { xhigh: "xhigh", max: "max" },
+      }),
+    ).toEqual(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+    expect(
+      getSupportedThinkingLevels({
+        id: "o3",
+        provider: "openai",
+        reasoning: true,
+        thinkingLevelMap: { off: null, minimal: null, xhigh: "xhigh" },
+      }),
+    ).toEqual(["low", "medium", "high", "xhigh"]);
   });
 });

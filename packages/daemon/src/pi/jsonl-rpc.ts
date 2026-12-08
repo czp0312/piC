@@ -298,6 +298,10 @@ export class PiRpcProcess {
     return this.sendCommand("clone");
   }
 
+  async getForkMessages(): Promise<{ messages: Array<{ entryId: string; text: string }> }> {
+    return this.sendCommand("get_fork_messages");
+  }
+
   async getEntries(since?: string): Promise<{ entries: unknown[]; leafId: string | null }> {
     return this.sendCommand("get_entries", since ? { since } : {});
   }

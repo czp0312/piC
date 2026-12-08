@@ -11,16 +11,24 @@ import {
   type ExtensionUiResponse,
   type HookRule,
   type ImageContent,
+  type MarketplaceMcpServer,
   type McpServerConfig,
   type PackageCategory,
+  type PermissionMode,
   type PiModelsConfig,
   type PiSettingsData,
   type RemoteDeviceProfile,
   type ShortcutBinding,
   type SubagentProfile,
   type ThinkingLevel,
+  type WorkflowMode,
 } from "@pic/protocol";
 import type { ConfigStore } from "../config-store.js";
+import {
+  installMarketplaceSkill,
+  searchMcpMarketplace,
+  searchSkillMarketplace,
+} from "../pi/catalog-market.js";
 import { checkPiHealth } from "../pi/cli-locator.js";
 import type { MarketplaceService } from "../pi/marketplace.js";
 import {
@@ -504,6 +512,7 @@ export class DaemonServer {
           name: p.name as string | undefined,
           pinned: p.pinned as boolean | undefined,
           trusted: p.trusted as boolean | undefined,
+          archived: p.archived as boolean | undefined,
         });
         this.broadcast("workspace.changed", s.workspaces.listWorkspaces());
         return ws;
@@ -564,13 +573,28 @@ export class DaemonServer {
           sessionFile: p.sessionFile as string | undefined,
           cwd: p.cwd as string | undefined,
           workspaceId: p.workspaceId as string | undefined,
+          noProject: Boolean(p.noProject),
           remoteDeviceId: p.remoteDeviceId as string | undefined,
           model: p.model as string | undefined,
           thinkingLevel: p.thinkingLevel as ThinkingLevel | undefined,
           name: p.name as string | undefined,
+          permissionMode: p.permissionMode as PermissionMode | undefined,
+          workflowMode: p.workflowMode as WorkflowMode | undefined,
         });
         ctx.subscriptions.add(opened.sessionId);
         return opened;
+      }
+      case "session.archive": {
+        const archivedIds = s.store.setSessionArchived(String(p.sessionId), Boolean(p.archived));
+        this.broadcast("session.archived_changed", { archivedIds });
+        return { archivedIds };
+      }
+      case "session.setMode": {
+        const sid = String(p.sessionId);
+        return s.runtime.setSessionMode(sid, {
+          permissionMode: p.permissionMode as PermissionMode | undefined,
+          workflowMode: p.workflowMode as WorkflowMode | undefined,
+        });
       }
       case "session.subscribe":
         ctx.subscriptions.add(String(p.sessionId));
@@ -612,14 +636,30 @@ export class DaemonServer {
       case "pi.setThinkingLevel":
         await s.runtime.setThinkingLevel(String(p.sessionId), p.level as ThinkingLevel);
         return { ok: true };
+      case "pi.getThinkingLevels":
+        return s.runtime.getAvailableThinkingLevels(String(p.sessionId));
       case "pi.getCommands":
         return s.runtime.getCommands(String(p.sessionId));
       case "pi.getStats":
         return s.runtime.getSessionStats(String(p.sessionId));
       case "pi.compact":
         return s.runtime.compact(String(p.sessionId), p.customInstructions as string | undefined);
-      case "pi.fork":
-        return s.runtime.fork(String(p.sessionId), String(p.entryId));
+      case "pi.fork": {
+        const forked = await s.runtime.fork(String(p.sessionId), String(p.entryId));
+        if (forked.newSessionId) {
+          ctx.subscriptions.add(forked.newSessionId);
+        }
+        return forked;
+      }
+      case "pi.clone": {
+        const cloned = await s.runtime.clone(String(p.sessionId));
+        if (cloned.newSessionId) {
+          ctx.subscriptions.add(cloned.newSessionId);
+        }
+        return cloned;
+      }
+      case "pi.getForkMessages":
+        return s.runtime.getForkMessages(String(p.sessionId));
       case "pi.getTree":
         return s.runtime.getTree(String(p.sessionId));
       case "pi.setSessionName":
@@ -682,6 +722,7 @@ export class DaemonServer {
           cwd: p.projectDir as string | undefined,
           customBinaryPath: appSettings.piBinaryPath,
           agentDir: s.piConfig.dir,
+          config: s.piConfig,
         });
       case "packages.remove":
         return removePiPackage(String(p.source), {
@@ -689,6 +730,7 @@ export class DaemonServer {
           cwd: p.projectDir as string | undefined,
           customBinaryPath: appSettings.piBinaryPath,
           agentDir: s.piConfig.dir,
+          config: s.piConfig,
         });
       case "packages.update":
         return updatePiPackages(p.target as string | undefined, {
@@ -721,6 +763,65 @@ export class DaemonServer {
           customBinaryPath: appSettings.piBinaryPath,
           agentDir: s.piConfig.dir,
         });
+      case "mcp.searchMarketplace": {
+        const userServers = Object.keys(s.piConfig.getMcpServers("user").mcpServers);
+        const projectDir = p.projectDir as string | undefined;
+        const projServers = projectDir
+          ? Object.keys(s.piConfig.getMcpServers("project", projectDir).mcpServers)
+          : [];
+        return searchMcpMarketplace({
+          query: p.query as string | undefined,
+          category: p.category as string | undefined,
+          installedNames: [...userServers, ...projServers],
+        });
+      }
+      case "mcp.installFromMarket": {
+        const scope = (p.scope as "user" | "project") || "user";
+        const projectDir = p.projectDir as string | undefined;
+        const server = p.server as MarketplaceMcpServer;
+        const inputValues = (p.inputValues as Record<string, string>) ?? {};
+        const current = s.piConfig.getMcpServers(scope, projectDir).mcpServers;
+
+        const env: Record<string, string> = { ...server.env };
+        const headers: Record<string, string> = { ...server.headers };
+        const args = [...(server.args ?? [])];
+
+        for (const inp of server.inputs ?? []) {
+          const val = (inputValues[inp.name] ?? inp.defaultValue ?? "").trim();
+          if (!val) continue;
+          if (inp.kind === "env") {
+            env[inp.name] = val;
+          } else if (inp.kind === "header") {
+            headers[inp.name] = val;
+          } else if (inp.kind === "arg") {
+            args.push(val);
+          }
+        }
+
+        const entry: McpServerConfig =
+          server.transport === "http"
+            ? {
+                url: server.url,
+                ...(Object.keys(headers).length > 0 ? { headers } : {}),
+                exposure: "codemode",
+                enabled: true,
+                description: server.description,
+              }
+            : {
+                command: server.command,
+                args,
+                ...(Object.keys(env).length > 0 ? { env } : {}),
+                exposure: "codemode",
+                enabled: true,
+                description: server.description,
+              };
+
+        return s.piConfig.saveMcpServers(
+          scope,
+          { ...current, [server.id]: entry },
+          projectDir,
+        );
+      }
 
       // --- Agent Resources (Personalization, Memory, Skills, Commands, Hooks, Subagents) ---
       case "resources.readPersonalization":
@@ -764,6 +865,25 @@ export class DaemonServer {
       case "resources.deleteSkill":
         s.resources.deleteSkill(String(p.dirPath));
         return { ok: true };
+      case "skills.searchMarketplace": {
+        const projectDir = p.projectDir as string | undefined;
+        const installed = s.resources.listSkills(projectDir).map((sk) => sk.name);
+        return searchSkillMarketplace({
+          query: p.query as string | undefined,
+          category: p.category as string | undefined,
+          installedNames: installed,
+        });
+      }
+      case "skills.installFromMarket":
+        return installMarketplaceSkill({
+          source: String(p.source),
+          skillId: String(p.skillId),
+          name: p.name as string | undefined,
+          description: p.description as string | undefined,
+          scope: (p.scope as "user" | "project") || "user",
+          agentDir: s.piConfig.dir,
+          projectDir: p.projectDir as string | undefined,
+        });
       case "resources.listCommands":
         return s.resources.listCommands(p.projectDir as string | undefined);
       case "resources.saveCommand":

@@ -11,6 +11,22 @@ export const ThinkingLevelSchema = z.enum([
 ]);
 export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
 
+export const ALL_THINKING_LEVELS: ThinkingLevel[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+export const PermissionModeSchema = z.enum(["read-only", "edit", "auto", "full"]);
+export type PermissionMode = z.infer<typeof PermissionModeSchema>;
+
+export const WorkflowModeSchema = z.enum(["default", "plan", "goal"]);
+export type WorkflowMode = z.infer<typeof WorkflowModeSchema>;
+
 export const PiCliStatusSchema = z.object({
   installed: z.boolean(),
   binaryPath: z.string().optional(),
@@ -37,6 +53,7 @@ export const PiModelSchema = z.looseObject({
   provider: z.string(),
   baseUrl: z.string().optional(),
   reasoning: z.boolean().optional(),
+  thinkingLevelMap: z.record(z.string(), z.string().nullable()).optional(),
   input: z.array(z.enum(["text", "image"])).optional(),
   contextWindow: z.number().optional(),
   maxTokens: z.number().optional(),
@@ -44,9 +61,33 @@ export const PiModelSchema = z.looseObject({
 });
 export type PiModel = z.infer<typeof PiModelSchema>;
 
+/** Mirror Pi CLI's model-aware thinking level capability filtering. */
+export function getSupportedThinkingLevels(model?: PiModel | null): ThinkingLevel[] {
+  if (!model) {
+    return ["off", "minimal", "low", "medium", "high"];
+  }
+  if (model.reasoning === false) {
+    return ["off"];
+  }
+  if (model.reasoning === undefined && !model.thinkingLevelMap) {
+    return ["off", "minimal", "low", "medium", "high"];
+  }
+  return ALL_THINKING_LEVELS.filter((level) => {
+    const mapped = model.thinkingLevelMap?.[level];
+    if (mapped === null) return false;
+    if (level === "xhigh" || level === "max") {
+      return mapped !== undefined;
+    }
+    return true;
+  });
+}
+
 export const PiSessionStateSchema = z.looseObject({
   model: PiModelSchema.nullable().optional(),
   thinkingLevel: ThinkingLevelSchema.optional(),
+  availableThinkingLevels: z.array(ThinkingLevelSchema).optional(),
+  permissionMode: PermissionModeSchema.optional(),
+  workflowMode: WorkflowModeSchema.optional(),
   isStreaming: z.boolean().optional().default(false),
   isCompacting: z.boolean().optional().default(false),
   steeringMode: z.enum(["all", "one-at-a-time"]).optional(),
@@ -182,6 +223,9 @@ export const SessionSummarySchema = z.object({
   cost: z.number(),
   isRunning: z.boolean().default(false),
   remoteDeviceId: z.string().optional(),
+  archived: z.boolean().default(false),
+  parentSession: z.string().optional(),
+  isScratchpad: z.boolean().default(false),
 });
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;
 
@@ -288,6 +332,7 @@ export const CustomModelDefSchema = z.looseObject({
   api: z.string().optional(),
   baseUrl: z.string().optional(),
   reasoning: z.boolean().optional().default(false),
+  thinkingLevelMap: z.record(z.string(), z.string().nullable()).optional(),
   input: z.array(z.enum(["text", "image"])).optional().default(["text"]),
   contextWindow: z.number().optional().default(128000),
   maxTokens: z.number().optional().default(16384),
@@ -329,6 +374,11 @@ export type McpServerConfig = z.infer<typeof McpServerConfigSchema>;
 export const PiAuthProviderStatusSchema = z.object({
   id: z.string(),
   name: z.string(),
+  oauthName: z.string().optional(),
+  isSubscription: z.boolean().optional(),
+  supportsApiKey: z.boolean().optional().default(true),
+  baseUrl: z.string().optional(),
+  category: z.enum(["popular", "china", "cloud", "other"]).optional(),
   authMode: z.enum(["oauth_or_key", "api_key", "env", "none"]),
   envVar: z.string().optional(),
   hasStoredCredential: z.boolean(),

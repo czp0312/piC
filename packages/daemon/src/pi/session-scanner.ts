@@ -137,6 +137,10 @@ export function parseSessionSummary(filePath: string): SessionSummary | null {
     path.basename(filePath, ".jsonl").split("_").pop() ||
     path.basename(filePath, ".jsonl");
   const cwd = (typeof header?.cwd === "string" && header.cwd) || "";
+  const parentSession =
+    typeof header?.parentSession === "string" && header.parentSession
+      ? header.parentSession
+      : undefined;
   const createdAt =
     (typeof header?.timestamp === "string" && header.timestamp) || stat.birthtime.toISOString();
 
@@ -182,6 +186,9 @@ export function parseSessionSummary(filePath: string): SessionSummary | null {
     totalTokens,
     cost,
     isRunning: false,
+    archived: false,
+    isScratchpad: false,
+    ...(parentSession ? { parentSession } : {}),
   };
 }
 

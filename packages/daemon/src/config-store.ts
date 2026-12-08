@@ -6,15 +6,19 @@ import { generateKeypair } from "@pic/client";
 import {
   AppSettingsSchema,
   HookRuleSchema,
+  PermissionModeSchema,
   RemoteDeviceProfileSchema,
   ShortcutBindingSchema,
   SubagentProfileSchema,
+  WorkflowModeSchema,
   WorkspaceEntrySchema,
   type AppSettings,
   type HookRule,
+  type PermissionMode,
   type RemoteDeviceProfile,
   type ShortcutBinding,
   type SubagentProfile,
+  type WorkflowMode,
   type WorkspaceEntry,
 } from "@pic/protocol";
 import { readJsonFileSafe, writeJsonFileAtomic } from "./pi/pi-config.js";
@@ -283,5 +287,78 @@ export class ConfigStore {
     const validated = rules.map((r) => HookRuleSchema.parse(r));
     writeJsonFileAtomic(path.join(this.dataDir, "hooks-rules.json"), validated);
     return validated;
+  }
+
+  getScratchpadDir(): string {
+    const dir = path.join(this.dataDir, "scratch");
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  getArchivedSessionIds(): string[] {
+    const raw = readJsonFileSafe<unknown[]>(
+      path.join(this.dataDir, "archived-sessions.json"),
+      [],
+    );
+    return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : [];
+  }
+
+  saveArchivedSessionIds(ids: string[]): string[] {
+    const deduped = Array.from(new Set(ids.filter(Boolean)));
+    writeJsonFileAtomic(path.join(this.dataDir, "archived-sessions.json"), deduped);
+    return deduped;
+  }
+
+  setSessionArchived(sessionId: string, archived: boolean): string[] {
+    const current = new Set(this.getArchivedSessionIds());
+    if (archived) {
+      current.add(sessionId);
+    } else {
+      current.delete(sessionId);
+    }
+    return this.saveArchivedSessionIds(Array.from(current));
+  }
+
+  getSessionModesPath(): string {
+    return path.join(this.dataDir, "session-modes.json");
+  }
+
+  getSessionModes(): Record<string, { permissionMode: PermissionMode; workflowMode: WorkflowMode }> {
+    const raw = readJsonFileSafe<Record<string, unknown>>(this.getSessionModesPath(), {});
+    const result: Record<string, { permissionMode: PermissionMode; workflowMode: WorkflowMode }> = {};
+    for (const [sid, val] of Object.entries(raw)) {
+      if (!val || typeof val !== "object") continue;
+      const obj = val as Record<string, unknown>;
+      const perm = PermissionModeSchema.safeParse(obj.permissionMode);
+      const wf = WorkflowModeSchema.safeParse(obj.workflowMode);
+      result[sid] = {
+        permissionMode: perm.success ? perm.data : "auto",
+        workflowMode: wf.success ? wf.data : "default",
+      };
+    }
+    return result;
+  }
+
+  getSessionMode(sessionId: string): { permissionMode: PermissionMode; workflowMode: WorkflowMode } | undefined {
+    return this.getSessionModes()[sessionId];
+  }
+
+  saveSessionMode(
+    sessionId: string,
+    patch: { permissionMode?: PermissionMode; workflowMode?: WorkflowMode },
+  ): { permissionMode: PermissionMode; workflowMode: WorkflowMode } {
+    const all = this.getSessionModes();
+    const settings = this.getAppSettings();
+    const prev = all[sessionId] ?? {
+      permissionMode: settings.defaultPermissionMode ?? "auto",
+      workflowMode: settings.defaultWorkflowMode ?? "default",
+    };
+    const next = {
+      permissionMode: patch.permissionMode ?? prev.permissionMode,
+      workflowMode: patch.workflowMode ?? prev.workflowMode,
+    };
+    all[sessionId] = next;
+    writeJsonFileAtomic(this.getSessionModesPath(), all);
+    return next;
   }
 }

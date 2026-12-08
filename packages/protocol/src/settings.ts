@@ -1,10 +1,17 @@
 import { z } from "zod";
+import { PermissionModeSchema, WorkflowModeSchema } from "./pi.js";
 
 export const LocalePreferenceSchema = z.enum(["system", "zh-CN", "en-US"]);
 export type LocalePreference = z.infer<typeof LocalePreferenceSchema>;
 
 export const ThemeModeSchema = z.enum(["system", "light", "dark"]);
 export type ThemeMode = z.infer<typeof ThemeModeSchema>;
+
+export const ContextIndicatorStyleSchema = z.enum(["ring", "pie", "bar", "pill", "hidden"]);
+export type ContextIndicatorStyle = z.infer<typeof ContextIndicatorStyleSchema>;
+
+export const ContextIndicatorModeSchema = z.enum(["remaining", "used"]);
+export type ContextIndicatorMode = z.infer<typeof ContextIndicatorModeSchema>;
 
 export const ThemeEdgesSchema = z.enum(["highlight", "surface"]);
 export type ThemeEdges = z.infer<typeof ThemeEdgesSchema>;
@@ -89,6 +96,10 @@ export const AppSettingsSchema = z.object({
   wrapCodeLines: z.boolean().default(false),
   motion: z.enum(["full", "reduced"]).default("full"),
   homeLayout: z.enum(["studio", "classic"]).default("studio"),
+  contextIndicatorStyle: ContextIndicatorStyleSchema.default("ring"),
+  contextIndicatorMode: ContextIndicatorModeSchema.default("remaining"),
+  defaultPermissionMode: PermissionModeSchema.default("auto"),
+  defaultWorkflowMode: WorkflowModeSchema.default("default"),
   piBinaryPath: z.string().default(""),
   defaultWorkspace: z.string().default(""),
   closeToTray: z.boolean().default(false),
@@ -146,6 +157,7 @@ export const WorkspaceEntrySchema = z.object({
   remoteDeviceId: z.string().optional(),
   deviceLabel: z.string().optional(),
   pinned: z.boolean().default(false),
+  archived: z.boolean().default(false),
   lastOpenedAt: z.string(),
   trusted: z.boolean().default(true),
 });
@@ -268,6 +280,50 @@ export const MemoryEntrySchema = z.object({
   updatedAt: z.string(),
 });
 export type MemoryEntry = z.infer<typeof MemoryEntrySchema>;
+
+export const MarketplaceSkillSchema = z.object({
+  id: z.string(),
+  skillId: z.string(),
+  name: z.string(),
+  source: z.string(),
+  description: z.string(),
+  category: z.enum(["dev", "docs", "design", "productivity"]).default("dev"),
+  installs: z.number().default(0),
+  isOfficial: z.boolean().default(false),
+  repoUrl: z.string().optional(),
+  installed: z.boolean().optional(),
+});
+export type MarketplaceSkill = z.infer<typeof MarketplaceSkillSchema>;
+
+export const MarketplaceMcpInputSchema = z.object({
+  name: z.string(),
+  label: z.string(),
+  description: z.string().optional(),
+  kind: z.enum(["env", "header", "arg"]),
+  secret: z.boolean().optional(),
+  required: z.boolean().optional(),
+  defaultValue: z.string().optional(),
+  placeholder: z.string().optional(),
+});
+export type MarketplaceMcpInput = z.infer<typeof MarketplaceMcpInputSchema>;
+
+export const MarketplaceMcpServerSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  category: z.enum(["dev", "search", "docs", "database", "productivity"]).default("dev"),
+  transport: z.enum(["http", "stdio"]),
+  url: z.string().optional(),
+  command: z.string().optional(),
+  args: z.array(z.string()).optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+  homepage: z.string().optional(),
+  isOfficial: z.boolean().optional(),
+  inputs: z.array(MarketplaceMcpInputSchema).optional(),
+  installed: z.boolean().optional(),
+});
+export type MarketplaceMcpServer = z.infer<typeof MarketplaceMcpServerSchema>;
 
 export const UsageStatsReportSchema = z.object({
   range: z.enum(["7d", "30d", "90d", "all"]),

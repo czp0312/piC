@@ -1,18 +1,22 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import type {
-  ChatMessage,
-  ExtensionUiRequest,
-  ExtensionUiResponse,
-  ImageContent,
-  PiCommandInfo,
-  PiModel,
-  PiSessionState,
-  PiSessionStats,
-  SessionSummary,
-  ThinkingLevel,
-  WorkspaceEntry,
+import {
+  getSupportedThinkingLevels,
+  type ChatMessage,
+  type ExtensionUiRequest,
+  type ExtensionUiResponse,
+  type ImageContent,
+  type PermissionMode,
+  type PiCommandInfo,
+  type PiModel,
+  type PiSessionState,
+  type PiSessionStats,
+  type SessionSummary,
+  type ThinkingLevel,
+  type WorkflowMode,
+  type WorkspaceEntry,
 } from "@pic/protocol";
 import { resolvePiExecutable } from "./cli-locator.js";
 import { PiRpcProcess, type PiRpcEventRecord, type PiRpcSpawnSpec } from "./jsonl-rpc.js";
@@ -28,11 +32,14 @@ export interface SessionEventEnvelope {
 
 export interface ManagedSession {
   id: string;
+  envSessionId: string;
   cwd: string;
   workspaceId?: string;
   remoteDeviceId?: string;
   sessionFile?: string;
   name?: string;
+  permissionMode: PermissionMode;
+  workflowMode: WorkflowMode;
   rpc: PiRpcProcess;
   isStreaming: boolean;
   pendingDialogs: Map<string, ExtensionUiRequest>;
@@ -57,6 +64,17 @@ export class PiSessionRuntime {
       getPiBinaryPath?: () => string | undefined;
       resolveRemoteSpawn?: RemoteSpawnResolver;
       resolveWorkspace?: (workspaceId: string) => WorkspaceEntry | undefined;
+      getArchivedSessionIds?: () => string[];
+      getScratchpadDir?: () => string;
+      getSessionModesPath?: () => string;
+      getSessionMode?: (
+        sessionId: string,
+      ) => { permissionMode: PermissionMode; workflowMode: WorkflowMode } | undefined;
+      saveSessionMode?: (
+        sessionId: string,
+        patch: { permissionMode?: PermissionMode; workflowMode?: WorkflowMode },
+      ) => { permissionMode: PermissionMode; workflowMode: WorkflowMode };
+      getDefaultModes?: () => { permissionMode: PermissionMode; workflowMode: WorkflowMode };
     },
   ) {}
 
@@ -71,17 +89,28 @@ export class PiSessionRuntime {
     limit?: number;
   }): SessionSummary[] {
     const disk = scanSessions(this.options.agentDir, { limit: options?.limit });
+    const archivedSet = new Set(this.options.getArchivedSessionIds?.() ?? []);
+    const scratchDir = this.options.getScratchpadDir?.();
+    const normScratch = scratchDir ? path.resolve(scratchDir).toLowerCase() : "";
+
     const byId = new Map<string, SessionSummary>();
     for (const s of disk) {
+      s.archived = archivedSet.has(s.id);
+      s.isScratchpad = Boolean(normScratch && s.cwd && path.resolve(s.cwd).toLowerCase() === normScratch);
       byId.set(s.id, s);
     }
 
     for (const active of this.sessions.values()) {
       const existing = byId.get(active.id);
+      const isScratch = Boolean(
+        normScratch && active.cwd && path.resolve(active.cwd).toLowerCase() === normScratch,
+      );
       if (existing) {
         existing.isRunning = active.isStreaming;
         existing.workspaceId = active.workspaceId ?? existing.workspaceId;
         existing.remoteDeviceId = active.remoteDeviceId ?? existing.remoteDeviceId;
+        existing.archived = archivedSet.has(active.id);
+        existing.isScratchpad = isScratch || existing.isScratchpad;
         if (active.name && !existing.name) {
           existing.name = active.name;
         }
@@ -99,6 +128,8 @@ export class PiSessionRuntime {
           totalTokens: 0,
           cost: 0,
           isRunning: active.isStreaming,
+          archived: archivedSet.has(active.id),
+          isScratchpad: isScratch,
         });
       }
     }
@@ -121,15 +152,36 @@ export class PiSessionRuntime {
     return options?.limit ? list.slice(0, options.limit) : list;
   }
 
+  private async enrichSessionState(managed: ManagedSession, state: PiSessionState): Promise<PiSessionState> {
+    let availableThinkingLevels = getSupportedThinkingLevels(state.model);
+    try {
+      const res = await managed.rpc.getAvailableThinkingLevels();
+      if (Array.isArray(res.levels) && res.levels.length > 0) {
+        availableThinkingLevels = res.levels;
+      }
+    } catch {
+      // Fallback to model capability inference
+    }
+    return {
+      ...state,
+      permissionMode: managed.permissionMode,
+      workflowMode: managed.workflowMode,
+      availableThinkingLevels,
+    };
+  }
+
   async openSession(params: {
     sessionId?: string;
     sessionFile?: string;
     cwd?: string;
     workspaceId?: string;
+    noProject?: boolean;
     remoteDeviceId?: string;
     model?: string;
     thinkingLevel?: ThinkingLevel;
     name?: string;
+    permissionMode?: PermissionMode;
+    workflowMode?: WorkflowMode;
   }): Promise<{
     sessionId: string;
     state: PiSessionState;
@@ -139,7 +191,8 @@ export class PiSessionRuntime {
     if (params.sessionId && this.sessions.has(params.sessionId)) {
       const existing = this.sessions.get(params.sessionId)!;
       if (existing.rpc.isAlive) {
-        const state = await existing.rpc.getState();
+        const rawState = await existing.rpc.getState();
+        const state = await this.enrichSessionState(existing, rawState);
         const filePath = state.sessionFile || existing.sessionFile;
         let transcript: ParsedTranscript | null = null;
         if (filePath && fs.existsSync(filePath)) {
@@ -203,10 +256,28 @@ export class PiSessionRuntime {
       this.sessions.delete(params.sessionId);
     }
 
-    const ws = params.workspaceId ? this.options.resolveWorkspace?.(params.workspaceId) : undefined;
-    const cwd = params.cwd || ws?.path || process.cwd();
-    const remoteDeviceId = params.remoteDeviceId ?? ws?.remoteDeviceId;
+    const ws = params.noProject
+      ? undefined
+      : params.workspaceId
+        ? this.options.resolveWorkspace?.(params.workspaceId)
+        : undefined;
+    const scratchDir = this.options.getScratchpadDir?.();
+    const cwd = params.noProject
+      ? scratchDir || os.homedir()
+      : params.cwd || ws?.path || scratchDir || process.cwd();
+    const remoteDeviceId = params.noProject ? undefined : (params.remoteDeviceId ?? ws?.remoteDeviceId);
     const sessionId = params.sessionId || crypto.randomUUID();
+    const defaultModes = this.options.getDefaultModes?.() ?? {
+      permissionMode: "auto" as PermissionMode,
+      workflowMode: "default" as WorkflowMode,
+    };
+    const storedMode = this.options.getSessionMode?.(sessionId);
+    const permissionMode: PermissionMode =
+      params.permissionMode ?? storedMode?.permissionMode ?? defaultModes.permissionMode;
+    const workflowMode: WorkflowMode =
+      params.workflowMode ?? storedMode?.workflowMode ?? defaultModes.workflowMode;
+    this.options.saveSessionMode?.(sessionId, { permissionMode, workflowMode });
+    const modesFile = this.options.getSessionModesPath?.();
 
     const piArgs = ["--mode", "rpc"];
     const canResumeFile = Boolean(
@@ -243,6 +314,8 @@ export class PiSessionRuntime {
         cwd,
         env: {
           PI_CODING_AGENT_DIR: this.options.agentDir,
+          PIC_SESSION_ID: sessionId,
+          ...(modesFile ? { PIC_MODES_FILE: modesFile } : {}),
         },
       };
     }
@@ -250,11 +323,14 @@ export class PiSessionRuntime {
     const rpc = new PiRpcProcess(spec);
     const managed: ManagedSession = {
       id: sessionId,
+      envSessionId: sessionId,
       cwd,
-      workspaceId: params.workspaceId,
+      workspaceId: params.noProject ? undefined : params.workspaceId,
       remoteDeviceId,
       sessionFile: params.sessionFile,
       name: params.name,
+      permissionMode,
+      workflowMode,
       rpc,
       isStreaming: false,
       pendingDialogs: new Map(),
@@ -278,18 +354,31 @@ export class PiSessionRuntime {
     rpc.start();
     this.sessions.set(managed.id, managed);
 
-    const state = await rpc.getState();
-    if (state.sessionFile) {
-      managed.sessionFile = state.sessionFile;
+    const rawState = await rpc.getState();
+    if (rawState.sessionFile) {
+      managed.sessionFile = rawState.sessionFile;
     }
-    if (state.sessionName) {
-      managed.name = state.sessionName;
+    if (rawState.sessionName) {
+      managed.name = rawState.sessionName;
     }
-    if (state.sessionId && state.sessionId !== managed.id) {
+    if (rawState.sessionId && rawState.sessionId !== managed.id) {
       this.sessions.delete(managed.id);
-      managed.id = state.sessionId;
+      managed.id = rawState.sessionId;
       this.sessions.set(managed.id, managed);
+      const resumedMode = this.options.getSessionMode?.(managed.id);
+      if (resumedMode) {
+        managed.permissionMode = resumedMode.permissionMode;
+        managed.workflowMode = resumedMode.workflowMode;
+        this.options.saveSessionMode?.(managed.envSessionId, resumedMode);
+      } else {
+        this.options.saveSessionMode?.(managed.id, {
+          permissionMode: managed.permissionMode,
+          workflowMode: managed.workflowMode,
+        });
+      }
     }
+
+    const state = await this.enrichSessionState(managed, rawState);
 
     let transcript: ParsedTranscript | null = null;
     if (managed.sessionFile && fs.existsSync(managed.sessionFile)) {
@@ -354,6 +443,30 @@ export class PiSessionRuntime {
     await this.getActiveSession(sessionId).rpc.setThinkingLevel(level);
   }
 
+  async getAvailableThinkingLevels(sessionId: string): Promise<{ levels: ThinkingLevel[] }> {
+    return this.getActiveSession(sessionId).rpc.getAvailableThinkingLevels();
+  }
+
+  setSessionMode(
+    sessionId: string,
+    patch: { permissionMode?: PermissionMode; workflowMode?: WorkflowMode },
+  ): { permissionMode: PermissionMode; workflowMode: WorkflowMode } {
+    const saved = this.options.saveSessionMode?.(sessionId, patch) ?? {
+      permissionMode: patch.permissionMode ?? "auto",
+      workflowMode: patch.workflowMode ?? "default",
+    };
+    const managed = this.sessions.get(sessionId);
+    if (managed) {
+      managed.permissionMode = saved.permissionMode;
+      managed.workflowMode = saved.workflowMode;
+      if (managed.envSessionId !== sessionId) {
+        this.options.saveSessionMode?.(managed.envSessionId, saved);
+      }
+      this.emit(managed, "pi.mode_changed", saved);
+    }
+    return saved;
+  }
+
   async getAvailableModels(sessionId: string): Promise<{ models: PiModel[] }> {
     return this.getActiveSession(sessionId).rpc.getAvailableModels();
   }
@@ -370,12 +483,129 @@ export class PiSessionRuntime {
     return this.getActiveSession(sessionId).rpc.compact(customInstructions);
   }
 
-  async fork(sessionId: string, entryId: string): Promise<{ text?: string; cancelled: boolean }> {
-    return this.getActiveSession(sessionId).rpc.fork(entryId);
+  private async finalizeBranchedSession(
+    managed: ManagedSession,
+    previousId: string,
+  ): Promise<{ newSessionId: string; sessionFile?: string; state: PiSessionState; transcript: ParsedTranscript | null }> {
+    const rawState = await managed.rpc.getState();
+    const newId = rawState.sessionId || previousId;
+    if (newId !== previousId) {
+      this.sessions.delete(previousId);
+      managed.id = newId;
+      managed.eventBuffer = [];
+      this.sessions.set(newId, managed);
+    }
+    if (rawState.sessionFile) {
+      managed.sessionFile = rawState.sessionFile;
+    }
+    managed.name = rawState.sessionName;
+    this.options.saveSessionMode?.(managed.id, {
+      permissionMode: managed.permissionMode,
+      workflowMode: managed.workflowMode,
+    });
+    if (managed.envSessionId !== managed.id) {
+      this.options.saveSessionMode?.(managed.envSessionId, {
+        permissionMode: managed.permissionMode,
+        workflowMode: managed.workflowMode,
+      });
+    }
+    const state = await this.enrichSessionState(managed, rawState);
+    let transcript: ParsedTranscript | null = null;
+    if (managed.sessionFile && fs.existsSync(managed.sessionFile)) {
+      try {
+        transcript = parseSessionTranscript(managed.sessionFile);
+      } catch {
+        transcript = null;
+      }
+    }
+    return {
+      newSessionId: managed.id,
+      sessionFile: managed.sessionFile,
+      state,
+      transcript,
+    };
   }
 
-  async getTree(sessionId: string): Promise<{ tree: unknown[]; leafId: string | null }> {
-    return this.getActiveSession(sessionId).rpc.getTree();
+  async fork(
+    sessionId: string,
+    entryId: string,
+  ): Promise<{
+    text?: string;
+    cancelled: boolean;
+    newSessionId?: string;
+    sessionFile?: string;
+    state?: PiSessionState;
+    transcript?: ParsedTranscript | null;
+  }> {
+    const managed = this.getActiveSession(sessionId);
+    const res = await managed.rpc.fork(entryId);
+    if (res.cancelled) {
+      return res;
+    }
+    const branched = await this.finalizeBranchedSession(managed, sessionId);
+    return { ...res, ...branched };
+  }
+
+  async clone(sessionId: string): Promise<{
+    cancelled: boolean;
+    newSessionId?: string;
+    sessionFile?: string;
+    state?: PiSessionState;
+    transcript?: ParsedTranscript | null;
+  }> {
+    const managed = this.getActiveSession(sessionId);
+    const res = await managed.rpc.clone();
+    if (res.cancelled) {
+      return res;
+    }
+    const branched = await this.finalizeBranchedSession(managed, sessionId);
+    return { ...res, ...branched };
+  }
+
+  async getForkMessages(
+    sessionId: string,
+  ): Promise<{ messages: Array<{ entryId: string; text: string }> }> {
+    return this.getActiveSession(sessionId).rpc.getForkMessages();
+  }
+
+  async getTree(sessionId: string): Promise<{
+    tree: unknown[];
+    leafId: string | null;
+    forkMessages: Array<{ entryId: string; text: string }>;
+    relatedBranches: SessionSummary[];
+    currentSessionFile?: string;
+  }> {
+    const managed = this.getActiveSession(sessionId);
+    const [treeRes, forkRes] = await Promise.all([
+      managed.rpc.getTree(),
+      managed.rpc.getForkMessages().catch(() => ({ messages: [] })),
+    ]);
+
+    const allSessions = this.listSessions({ limit: 300 });
+    const normCurrentFile = managed.sessionFile ? path.resolve(managed.sessionFile).toLowerCase() : "";
+    const currentSummary = allSessions.find(
+      (s) => s.id === managed.id || (normCurrentFile && s.filePath && path.resolve(s.filePath).toLowerCase() === normCurrentFile),
+    );
+    const normParent = currentSummary?.parentSession
+      ? path.resolve(currentSummary.parentSession).toLowerCase()
+      : "";
+
+    const relatedBranches = allSessions.filter((s) => {
+      const sFile = s.filePath ? path.resolve(s.filePath).toLowerCase() : "";
+      const sParent = s.parentSession ? path.resolve(s.parentSession).toLowerCase() : "";
+      if (s.id === managed.id) return true;
+      if (normCurrentFile && sParent === normCurrentFile) return true;
+      if (normParent && (sFile === normParent || sParent === normParent)) return true;
+      return false;
+    });
+
+    return {
+      tree: treeRes.tree,
+      leafId: treeRes.leafId,
+      forkMessages: forkRes.messages,
+      relatedBranches,
+      currentSessionFile: managed.sessionFile,
+    };
   }
 
   async setSessionName(sessionId: string, name: string): Promise<void> {
