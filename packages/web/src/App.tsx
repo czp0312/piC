@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, Copy, Minus, RefreshCw, Square, X } from "lucide-react";
 import { applyThemeToDocument } from "./lib/themes.js";
 import { useAppStore } from "./stores/appStore.js";
 import { Sidebar } from "./components/sidebar/Sidebar.js";
@@ -79,8 +79,19 @@ export function App() {
     createNewSession,
   ]);
 
+  const [isMaximized, setIsMaximized] = useState(false);
+
   const desktopPlatform = typeof window !== "undefined" ? window.picDesktop?.platform : undefined;
   const isDesktop = Boolean(desktopPlatform);
+
+  useEffect(() => {
+    if (!isDesktop || desktopPlatform === "darwin") return;
+    void window.picDesktop?.isWindowMaximized?.().then((val) => setIsMaximized(Boolean(val)));
+    const unsub = window.picDesktop?.onWindowMaximizedChange?.((val) => setIsMaximized(val));
+    return () => {
+      unsub?.();
+    };
+  }, [isDesktop, desktopPlatform]);
 
   const startSidebarResize = (startX: number) => {
     const startWidth = useAppStore.getState().sidebarWidth;
@@ -106,11 +117,17 @@ export function App() {
     >
       {isDesktop && (
         <div
-          className={`macos-drag flex h-9 shrink-0 items-center justify-center px-3 ${
-            desktopPlatform === "darwin" ? "pl-20" : "pr-36"
+          onDoubleClick={() => {
+            if (desktopPlatform !== "darwin") {
+              void window.picDesktop?.toggleMaximizeWindow?.();
+            }
+          }}
+          className={`macos-drag flex h-9 shrink-0 items-center px-3 ${
+            desktopPlatform === "darwin" ? "justify-center pl-20" : "justify-between"
           }`}
           style={{ color: "var(--text-secondary)" }}
         >
+          {desktopPlatform !== "darwin" && <div className="w-24 shrink-0" />}
           <div className="flex items-center gap-2 text-[12px] font-medium tracking-tight">
             <span className="flex items-center gap-1" aria-hidden="true">
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--pi-coral)" }} />
@@ -119,6 +136,41 @@ export function App() {
             </span>
             <span style={{ color: "var(--text-secondary)" }}>{msg.app.name}</span>
           </div>
+          {desktopPlatform !== "darwin" && (
+            <div className="macos-no-drag flex w-24 shrink-0 items-center justify-end gap-1">
+              <button
+                type="button"
+                aria-label="Minimize"
+                onClick={() => void window.picDesktop?.minimizeWindow?.()}
+                className="flex h-6.5 w-7 items-center justify-center rounded-lg transition-colors duration-150 hover:bg-[var(--hover-bg)]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Maximize"
+                onClick={() => void window.picDesktop?.toggleMaximizeWindow?.()}
+                className="flex h-6.5 w-7 items-center justify-center rounded-lg transition-colors duration-150 hover:bg-[var(--hover-bg)]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {isMaximized ? (
+                  <Copy className="h-3 w-3 rotate-90" />
+                ) : (
+                  <Square className="h-3 w-3" />
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => void window.picDesktop?.closeWindow?.()}
+                className="flex h-6.5 w-7 items-center justify-center rounded-lg transition-colors duration-150 hover:bg-[rgba(224,118,103,0.18)] hover:text-[var(--status-error)]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 

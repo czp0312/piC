@@ -3,8 +3,11 @@ import {
   Activity,
   ChevronDown,
   ChevronUp,
+  FileDiff,
   FolderTree,
   GitBranch,
+  GitFork,
+  MessageSquare,
   Pencil,
   Server,
   Sparkles,
@@ -14,6 +17,7 @@ import type { ChatMessage, ContentBlock, ExtensionUiRequest } from "@pic/protoco
 import { formatMsg } from "../../i18n/index.js";
 import { useAppStore, type LiveToolExecution, type SidePaneTab } from "../../stores/appStore.js";
 import { BrandPiLogo } from "../common/BrandMark.js";
+import { BranchDrawer } from "./BranchDrawer.js";
 import { Composer } from "./Composer.js";
 import { MarkdownBlock } from "./MarkdownBlock.js";
 import { ProcessColumn, type ProcessStep } from "./ProcessColumn.js";
@@ -26,13 +30,19 @@ function extractText(content: string | ContentBlock[]): string {
     .join("\n");
 }
 
-function UserBubble({ text }: { text: string }) {
+function UserBubble({
+  text,
+  onFork,
+}: {
+  text: string;
+  onFork?: () => void;
+}) {
   const msg = useAppStore((s) => s.messages);
   const [expanded, setExpanded] = useState(false);
   const isLong = text.length > 600 || text.split("\n").length > 10;
 
   return (
-    <div className="flex justify-end">
+    <div className="group flex flex-col items-end">
       <div
         className="relative max-w-[85%] rounded-[20px] rounded-br-[6px] px-4 py-2.5 text-[14px] leading-relaxed"
         style={{
@@ -58,6 +68,17 @@ function UserBubble({ text }: { text: string }) {
           </button>
         )}
       </div>
+      {onFork && (
+        <button
+          type="button"
+          onClick={onFork}
+          className="mt-1 flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] opacity-0 transition-opacity hover:bg-[var(--hover-bg)] group-hover:opacity-80"
+          style={{ color: "var(--text-tertiary)" }}
+        >
+          <GitFork className="h-3 w-3" />
+          <span>{msg.chat.forkHere}</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -66,10 +87,12 @@ function AssistantMessageView({
   message,
   toolResultsByCallId,
   liveTools,
+  onFork,
 }: {
   message: ChatMessage;
   toolResultsByCallId: Map<string, ChatMessage>;
   liveTools: Record<string, LiveToolExecution>;
+  onFork?: () => void;
 }) {
   const msg = useAppStore((s) => s.messages);
   const blocks: ContentBlock[] =
@@ -126,7 +149,7 @@ function AssistantMessageView({
   });
 
   return (
-    <div className="space-y-2">
+    <div className="group space-y-2">
       {processSteps.length > 0 && (
         <ProcessColumn
           steps={processSteps}
@@ -134,6 +157,19 @@ function AssistantMessageView({
         />
       )}
       {textParts.length > 0 && <MarkdownBlock content={textParts.join("\n\n")} />}
+      {onFork && (
+        <div className="flex justify-start">
+          <button
+            type="button"
+            onClick={onFork}
+            className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] opacity-0 transition-opacity hover:bg-[var(--hover-bg)] group-hover:opacity-80"
+            style={{ color: "var(--text-tertiary)" }}
+          >
+            <GitFork className="h-3 w-3" />
+            <span>{msg.chat.forkHere}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -275,7 +311,9 @@ export function ChatWorkbench() {
   const msg = useAppStore((s) => s.messages);
   const workspaces = useAppStore((s) => s.workspaces);
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const noProjectMode = useAppStore((s) => s.noProjectMode);
   const activeSessionId = useAppStore((s) => s.activeSessionId);
+  const sessions = useAppStore((s) => s.sessions);
   const bucket = useAppStore((s) => (s.activeSessionId ? s.openSessions[s.activeSessionId] : undefined));
   const homeLayout = useAppStore((s) => s.appSettings.homeLayout);
   const sidePaneOpen = useAppStore((s) => s.sidePaneOpen);
@@ -283,14 +321,26 @@ export function ChatWorkbench() {
   const setSidePaneOpen = useAppStore((s) => s.setSidePaneOpen);
   const renameActiveSession = useAppStore((s) => s.renameActiveSession);
   const regenerateActiveSessionTitle = useAppStore((s) => s.regenerateActiveSessionTitle);
+  const forkFromMessage = useAppStore((s) => s.forkFromMessage);
+  const openOrResumeSession = useAppStore((s) => s.openOrResumeSession);
   const sendPrompt = useAppStore((s) => s.sendPrompt);
 
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [generatingTitle, setGeneratingTitle] = useState(false);
+  const [branchDrawerOpen, setBranchDrawerOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const activeWorkspace = workspaces.find((w) => w.id === (bucket?.workspaceId ?? activeWorkspaceId));
+  const currentSummary = sessions.find((s) => s.id === activeSessionId);
+  const isScratchpadSession = Boolean(
+    noProjectMode || currentSummary?.isScratchpad || (bucket?.sessionId && !bucket.workspaceId),
+  );
+  const activeWorkspace = isScratchpadSession
+    ? undefined
+    : workspaces.find((w) => w.id === (bucket?.workspaceId ?? activeWorkspaceId));
+  const parentBranch = currentSummary?.parentSession
+    ? sessions.find((s) => s.filePath === currentSummary.parentSession)
+    : undefined;
 
   const toolResultsByCallId = useMemo(() => {
     const map = new Map<string, ChatMessage>();
@@ -336,10 +386,11 @@ export function ChatWorkbench() {
   const isEmpty = !activeSessionId || visibleMessages.length === 0;
 
   return (
-    <div className="macos-floating-panel flex min-w-0 flex-1 flex-col overflow-hidden">
-      {/* 44px Header Band */}
-      <header className="hairline-b flex h-11 shrink-0 items-center justify-between gap-3 px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
+    <div className="flex min-w-0 flex-1 gap-1.5 overflow-hidden">
+      <div className="macos-floating-panel flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* 44px Header Band */}
+        <header className="hairline-b flex h-11 shrink-0 items-center justify-between gap-3 px-4">
+          <div className="flex min-w-0 items-center gap-2.5">
           {renaming && activeSessionId ? (
             <input
               autoFocus
@@ -399,7 +450,7 @@ export function ChatWorkbench() {
             </div>
           )}
 
-          {activeWorkspace && (
+          {activeWorkspace ? (
             <span
               className="hidden items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex"
               style={{
@@ -420,14 +471,66 @@ export function ChatWorkbench() {
                 <span style={{ color: "var(--text-tertiary)" }}>· {activeWorkspace.deviceLabel}</span>
               )}
             </span>
+          ) : (
+            <span
+              className="hidden items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex"
+              style={{
+                background: "var(--bg-surface-2)",
+                border: "0.5px solid var(--border-1)",
+                color: "var(--text-tertiary)",
+              }}
+            >
+              <MessageSquare className="h-3 w-3" />
+              <span>{msg.chat.noProjectShort}</span>
+            </span>
+          )}
+
+          {parentBranch && (
+            <button
+              type="button"
+              onClick={() =>
+                void openOrResumeSession({
+                  sessionId: parentBranch.id,
+                  sessionFile: parentBranch.filePath,
+                  workspaceId: parentBranch.workspaceId,
+                  noProject: parentBranch.isScratchpad,
+                  cwd: parentBranch.cwd,
+                })
+              }
+              className="hidden items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] hover:opacity-85 md:inline-flex"
+              style={{
+                background: "var(--accent-tint)",
+                color: "var(--accent)",
+              }}
+            >
+              <GitFork className="h-2.5 w-2.5" />
+              <span className="max-w-[120px] truncate">
+                {parentBranch.name || parentBranch.firstPrompt || msg.sidebar.newSession}
+              </span>
+            </button>
           )}
         </div>
 
         {/* Right Side Pane Pill Buttons */}
         <div className="flex shrink-0 items-center gap-1">
+          {activeSessionId && (
+            <button
+              type="button"
+              title={msg.chat.sessionTree}
+              onClick={() => setBranchDrawerOpen((v) => !v)}
+              className="macos-pill-btn flex h-7 items-center gap-1.5 px-2.5 text-[12px] font-medium hover:bg-[var(--hover-bg)]"
+              style={{
+                background: branchDrawerOpen ? "var(--accent-tint)" : undefined,
+                color: branchDrawerOpen ? "var(--accent)" : "var(--text-secondary)",
+              }}
+            >
+              <GitBranch className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">{msg.chat.sessionTree}</span>
+            </button>
+          )}
           {(
             [
-              { id: "git", icon: GitBranch, label: msg.sidepane.git },
+              { id: "git", icon: FileDiff, label: msg.sidepane.git },
               { id: "files", icon: FolderTree, label: msg.sidepane.files },
               { id: "context", icon: Activity, label: msg.sidepane.context },
               { id: "terminal", icon: Terminal, label: msg.sidepane.terminal },
@@ -479,7 +582,9 @@ export function ChatWorkbench() {
               <p className="mt-1.5 text-[13px]" style={{ color: "var(--text-secondary)" }}>
                 {activeWorkspace
                   ? formatMsg(msg.chat.selectWorkspacePrompt, { name: activeWorkspace.name })
-                  : msg.chat.homeSub}
+                  : noProjectMode
+                    ? msg.chat.noProjectOption
+                    : msg.chat.homeSub}
               </p>
             </div>
 
@@ -516,7 +621,17 @@ export function ChatWorkbench() {
             <div className="mx-auto flex max-w-3xl flex-col gap-6">
               {visibleMessages.map((m) => {
                 if (m.role === "user") {
-                  return <UserBubble key={m.id} text={extractText(m.content)} />;
+                  return (
+                    <UserBubble
+                      key={m.id}
+                      text={extractText(m.content)}
+                      onFork={
+                        activeSessionId && !bucket?.state.isStreaming
+                          ? () => void forkFromMessage(m.id)
+                          : undefined
+                      }
+                    />
+                  );
                 }
                 if (m.role === "compactionSummary") {
                   return (
@@ -540,6 +655,11 @@ export function ChatWorkbench() {
                     message={m}
                     toolResultsByCallId={toolResultsByCallId}
                     liveTools={bucket?.tools ?? {}}
+                    onFork={
+                      activeSessionId && !bucket?.state.isStreaming
+                        ? () => void forkFromMessage(m.id)
+                        : undefined
+                    }
                   />
                 );
               })}
@@ -567,6 +687,14 @@ export function ChatWorkbench() {
 
           <Composer />
         </>
+      )}
+      </div>
+
+      {branchDrawerOpen && activeSessionId && (
+        <BranchDrawer
+          sessionId={activeSessionId}
+          onClose={() => setBranchDrawerOpen(false)}
+        />
       )}
     </div>
   );

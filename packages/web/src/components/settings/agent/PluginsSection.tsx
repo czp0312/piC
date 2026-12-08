@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   Download,
   ExternalLink,
   Loader2,
@@ -7,6 +8,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import type { InstalledPackageInfo, MarketplacePackage, PackageCategory } from "@pic/protocol";
 import { formatMsg } from "../../../i18n/index.js";
@@ -45,6 +47,7 @@ export function PluginsSection() {
   const [catalogSource, setCatalogSource] = useState<string>("pi.dev");
   const [loadingMarket, setLoadingMarket] = useState(false);
   const [busyPkg, setBusyPkg] = useState<string | null>(null);
+  const [installError, setInstallError] = useState<string | null>(null);
 
   async function loadInstalled() {
     const list = await rpc<InstalledPackageInfo[]>("packages.listInstalled", {
@@ -92,6 +95,7 @@ export function PluginsSection() {
 
   async function handleInstall(source: string) {
     setBusyPkg(source);
+    setInstallError(null);
     try {
       const res = await rpc<{ exitCode: number; stdout: string; stderr: string }>(
         "packages.install",
@@ -103,7 +107,9 @@ export function PluginsSection() {
         120_000,
       );
       if (res.exitCode !== 0) {
-        pushToast(res.stderr || msg.settings.plugins.installFailed, "error");
+        const errMsg = res.stderr || msg.settings.plugins.installFailed;
+        setInstallError(errMsg);
+        pushToast(errMsg, "error");
       } else {
         pushToast(formatMsg(msg.settings.plugins.installedToast, { source }), "info");
         await loadInstalled();
@@ -116,6 +122,7 @@ export function PluginsSection() {
 
   async function handleRemove(source: string, isLocal = false) {
     setBusyPkg(source);
+    setInstallError(null);
     try {
       const res = await rpc<{ exitCode: number; stderr: string }>(
         "packages.remove",
@@ -127,7 +134,9 @@ export function PluginsSection() {
         60_000,
       );
       if (res.exitCode !== 0) {
-        pushToast(res.stderr || msg.settings.plugins.removeFailed, "error");
+        const errMsg = res.stderr || msg.settings.plugins.removeFailed;
+        setInstallError(errMsg);
+        pushToast(errMsg, "error");
       } else {
         pushToast(formatMsg(msg.settings.plugins.removedToast, { source }), "info");
         await loadInstalled();
@@ -206,6 +215,31 @@ export function PluginsSection() {
           </button>
         )}
       </div>
+
+      {installError && (
+        <div
+          className="flex items-start justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-[12px]"
+          style={{
+            background: "rgba(217, 83, 79, 0.1)",
+            border: "1px solid var(--status-error)",
+            color: "var(--text-primary)",
+          }}
+        >
+          <div className="flex min-w-0 items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" style={{ color: "var(--status-error)" }} />
+            <pre className="min-w-0 whitespace-pre-wrap break-all font-mono text-[11.5px]">
+              {installError}
+            </pre>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInstallError(null)}
+            className="rounded-full p-1 hover:bg-[var(--hover-bg)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {tab === "installed" ? (
         <>

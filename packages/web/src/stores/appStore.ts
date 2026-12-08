@@ -1,24 +1,27 @@
 import { create } from "zustand";
 import type { PicClient, ConnectionState } from "@pic/client";
-import type {
-  AppSettings,
-  ChatMessage,
-  ContentBlock,
-  ExtensionUiRequest,
-  ExtensionUiResponse,
-  ImageContent,
-  PiCommandInfo,
-  PiModel,
-  PiSessionState,
-  PiSessionStats,
-  PiSettingsData,
-  RemoteDeviceProfile,
-  RemoteDeviceRuntimeStatus,
-  ServerEvent,
-  ServerHelloOk,
-  SessionSummary,
-  ThinkingLevel,
-  WorkspaceEntry,
+import {
+  getSupportedThinkingLevels,
+  type AppSettings,
+  type ChatMessage,
+  type ContentBlock,
+  type ExtensionUiRequest,
+  type ExtensionUiResponse,
+  type ImageContent,
+  type PermissionMode,
+  type PiCommandInfo,
+  type PiModel,
+  type PiSessionState,
+  type PiSessionStats,
+  type PiSettingsData,
+  type RemoteDeviceProfile,
+  type RemoteDeviceRuntimeStatus,
+  type ServerEvent,
+  type ServerHelloOk,
+  type SessionSummary,
+  type ThinkingLevel,
+  type WorkflowMode,
+  type WorkspaceEntry,
 } from "@pic/protocol";
 import { getDaemonClient } from "../lib/daemon.js";
 import { applyThemeToDocument } from "../lib/themes.js";
@@ -78,6 +81,7 @@ export interface ActiveSessionBucket {
   streamingMessage: ChatMessage | null;
   tools: Record<string, LiveToolExecution>;
   models: PiModel[];
+  availableThinkingLevels: ThinkingLevel[];
   commands: PiCommandInfo[];
   stats: PiSessionStats | null;
   queues: { steering: string[]; followUp: string[] };
@@ -97,6 +101,10 @@ const DEFAULT_SETTINGS: AppSettings = {
   wrapCodeLines: false,
   motion: "full",
   homeLayout: "studio",
+  contextIndicatorStyle: "ring",
+  contextIndicatorMode: "remaining",
+  defaultPermissionMode: "auto",
+  defaultWorkflowMode: "default",
   piBinaryPath: "",
   defaultWorkspace: "",
   closeToTray: false,
@@ -156,6 +164,7 @@ interface AppStoreState {
   sessions: SessionSummary[];
   availableModels: PiModel[];
   activeWorkspaceId: string | null;
+  noProjectMode: boolean;
   activeSessionId: string | null;
   openSessions: Record<string, ActiveSessionBucket>;
 
@@ -180,16 +189,20 @@ interface AppStoreState {
   updatePiSettings: (patch: Partial<PiSettingsData>, scope?: "user" | "project") => Promise<void>;
 
   selectWorkspace: (id: string | null) => void;
+  setNoProjectMode: (enabled: boolean) => void;
   openOrResumeSession: (params: {
     sessionId?: string;
     sessionFile?: string;
     workspaceId?: string;
+    noProject?: boolean;
     cwd?: string;
     remoteDeviceId?: string;
     model?: string;
     thinkingLevel?: ThinkingLevel;
+    permissionMode?: PermissionMode;
+    workflowMode?: WorkflowMode;
   }) => Promise<string>;
-  createNewSessionInWorkspace: (workspaceId?: string) => Promise<void>;
+  createNewSessionInWorkspace: (workspaceId?: string | null) => Promise<void>;
   sendPrompt: (
     text: string,
     options?: { images?: ImageContent[]; behavior?: "steer" | "followUp" },
@@ -198,6 +211,11 @@ interface AppStoreState {
   clearActiveQueue: () => Promise<string[]>;
   setSessionModel: (provider: string, modelId: string) => Promise<void>;
   setSessionThinkingLevel: (level: ThinkingLevel) => Promise<void>;
+  setSessionMode: (patch: { permissionMode?: PermissionMode; workflowMode?: WorkflowMode }) => Promise<void>;
+  archiveWorkspace: (workspaceId: string, archived: boolean) => Promise<void>;
+  archiveSession: (sessionId: string, archived: boolean) => Promise<void>;
+  forkFromMessage: (entryId: string) => Promise<void>;
+  cloneActiveSession: () => Promise<void>;
   compactActiveSession: () => Promise<void>;
   renameActiveSession: (name: string) => Promise<void>;
   regenerateActiveSessionTitle: () => Promise<void>;
@@ -241,6 +259,29 @@ function extractPlainText(content: string | ContentBlock[]): string {
     .join("\n");
 }
 
+function mergeModelCatalog(base: PiModel[], incoming: PiModel[]): PiModel[] {
+  if (incoming.length === 0) return base;
+  const map = new Map<string, PiModel>();
+  for (const m of base) {
+    map.set(`${m.provider}/${m.id}`, m);
+  }
+  for (const m of incoming) {
+    const key = `${m.provider}/${m.id}`;
+    const prev = map.get(key);
+    map.set(key, {
+      ...prev,
+      ...m,
+      thinkingLevelMap: m.thinkingLevelMap ?? prev?.thinkingLevelMap,
+      reasoning: m.reasoning ?? prev?.reasoning,
+      input: m.input ?? prev?.input,
+      contextWindow: m.contextWindow ?? prev?.contextWindow,
+      maxTokens: m.maxTokens ?? prev?.maxTokens,
+      cost: m.cost ?? prev?.cost,
+    });
+  }
+  return Array.from(map.values());
+}
+
 export const useAppStore = create<AppStoreState>((set, get) => ({
   client: null,
   connectionState: "disconnected",
@@ -257,6 +298,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   sessions: [],
   availableModels: [],
   activeWorkspaceId: null,
+  noProjectMode: false,
   activeSessionId: null,
   openSessions: {},
 
@@ -338,10 +380,13 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     applyThemeToDocument(appSettings);
 
     const activeWs = get().activeWorkspaceId;
-    const validActiveWs =
-      activeWs && workspaces.some((w) => w.id === activeWs)
+    const isNoProject = get().noProjectMode;
+    const activeNonArchived = workspaces.filter((w) => !w.archived);
+    const validActiveWs = isNoProject
+      ? null
+      : activeWs && activeNonArchived.some((w) => w.id === activeWs)
         ? activeWs
-        : workspaces[0]?.id ?? null;
+        : activeNonArchived[0]?.id ?? null;
 
     set({
       appSettings,
@@ -395,18 +440,27 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   selectWorkspace: (id) => {
-    set({ activeWorkspaceId: id });
+    set({ activeWorkspaceId: id, noProjectMode: id === null });
+  },
+
+  setNoProjectMode: (enabled) => {
+    set((s) => ({
+      noProjectMode: enabled,
+      activeWorkspaceId: enabled ? null : s.activeWorkspaceId,
+    }));
   },
 
   openOrResumeSession: async (params) => {
-    const ws = params.workspaceId
+    const useNoProject = Boolean(params.noProject);
+    const ws = !useNoProject && params.workspaceId
       ? get().workspaces.find((w) => w.id === params.workspaceId)
       : undefined;
 
     if (params.sessionId && get().openSessions[params.sessionId]) {
       set((s) => ({
         viewMode: "chat",
-        activeWorkspaceId: params.workspaceId ?? s.activeWorkspaceId,
+        noProjectMode: useNoProject ? true : params.workspaceId ? false : s.noProjectMode,
+        activeWorkspaceId: useNoProject ? null : (params.workspaceId ?? s.activeWorkspaceId),
         activeSessionId: params.sessionId!,
       }));
     }
@@ -422,27 +476,34 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       pendingDialogs: ExtensionUiRequest[];
     };
     try {
+      const defaults = get().appSettings;
       opened = await get().rpc("session.open", {
         sessionId: params.sessionId,
         sessionFile: params.sessionFile,
-        workspaceId: params.workspaceId,
-        cwd: params.cwd || ws?.path,
-        remoteDeviceId: params.remoteDeviceId || ws?.remoteDeviceId,
+        workspaceId: useNoProject ? undefined : params.workspaceId,
+        noProject: useNoProject,
+        cwd: useNoProject ? undefined : (params.cwd || ws?.path),
+        remoteDeviceId: useNoProject ? undefined : (params.remoteDeviceId || ws?.remoteDeviceId),
         model: params.model,
         thinkingLevel: params.thinkingLevel,
+        permissionMode: params.permissionMode ?? defaults.defaultPermissionMode,
+        workflowMode: params.workflowMode ?? defaults.defaultWorkflowMode,
       });
     } catch (err) {
       get().pushToast(err instanceof Error ? err.message : String(err), "error");
       return params.sessionId ?? "";
     }
 
-    const [modelsRes, cmdsRes] = await Promise.all([
+    const [modelsRes, cmdsRes, thinkingRes] = await Promise.all([
       get()
         .rpc<{ models: PiModel[] }>("pi.getModels", { sessionId: opened.sessionId })
         .catch(() => ({ models: [] })),
       get()
         .rpc<{ commands: PiCommandInfo[] }>("pi.getCommands", { sessionId: opened.sessionId })
         .catch(() => ({ commands: [] })),
+      get()
+        .rpc<{ levels: ThinkingLevel[] }>("pi.getThinkingLevels", { sessionId: opened.sessionId })
+        .catch(() => ({ levels: [] })),
     ]);
 
     const prevBucket = get().openSessions[opened.sessionId];
@@ -451,11 +512,18 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         ? opened.transcript.messages
         : (prevBucket?.messages ?? []);
 
+    const supportedLevels =
+      thinkingRes.levels.length > 0
+        ? thinkingRes.levels
+        : opened.state.availableThinkingLevels?.length
+          ? opened.state.availableThinkingLevels
+          : getSupportedThinkingLevels(opened.state.model);
+
     const bucket: ActiveSessionBucket = {
       sessionId: opened.sessionId,
       filePath: opened.state.sessionFile || params.sessionFile || prevBucket?.filePath,
-      cwd: params.cwd || ws?.path || prevBucket?.cwd || "",
-      workspaceId: params.workspaceId ?? prevBucket?.workspaceId,
+      cwd: useNoProject ? "" : (params.cwd || ws?.path || prevBucket?.cwd || ""),
+      workspaceId: useNoProject ? undefined : (params.workspaceId ?? prevBucket?.workspaceId),
       state: {
         ...opened.state,
         sessionName:
@@ -467,6 +535,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       streamingMessage: prevBucket?.streamingMessage ?? null,
       tools: prevBucket?.tools ?? {},
       models: modelsRes.models.length > 0 ? modelsRes.models : (prevBucket?.models ?? []),
+      availableThinkingLevels: supportedLevels,
       commands: cmdsRes.commands.length > 0 ? cmdsRes.commands : (prevBucket?.commands ?? []),
       stats: opened.transcript?.stats ?? prevBucket?.stats ?? null,
       queues: prevBucket?.queues ?? { steering: [], followUp: [] },
@@ -477,13 +546,11 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
     set((s) => ({
       viewMode: "chat",
-      activeWorkspaceId: params.workspaceId ?? s.activeWorkspaceId,
+      noProjectMode: useNoProject ? true : params.workspaceId ? false : s.noProjectMode,
+      activeWorkspaceId: useNoProject ? null : (params.workspaceId ?? s.activeWorkspaceId),
       activeSessionId: opened.sessionId,
       openSessions: { ...s.openSessions, [opened.sessionId]: bucket },
-      availableModels:
-        s.availableModels.length === 0 && modelsRes.models.length > 0
-          ? modelsRes.models
-          : s.availableModels,
+      availableModels: mergeModelCatalog(s.availableModels, modelsRes.models),
     }));
 
     // Refresh sidebar session list
@@ -495,11 +562,16 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   createNewSessionInWorkspace: async (workspaceId) => {
+    if (workspaceId === null || (workspaceId === undefined && get().noProjectMode)) {
+      await get().openOrResumeSession({ noProject: true });
+      return;
+    }
     const targetWsId = workspaceId ?? get().activeWorkspaceId ?? undefined;
     const ws = targetWsId ? get().workspaces.find((w) => w.id === targetWsId) : undefined;
     await get().openOrResumeSession({
       workspaceId: ws?.id,
-      cwd: ws?.path || get().appSettings.defaultWorkspace || undefined,
+      noProject: !ws,
+      cwd: ws?.path || undefined,
       remoteDeviceId: ws?.remoteDeviceId,
     });
   },
@@ -596,13 +668,26 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     const sessionId = get().activeSessionId;
     if (!sessionId) return;
     const model = await get().rpc<PiModel>("pi.setModel", { sessionId, provider, modelId });
+    const levelsRes = await get()
+      .rpc<{ levels: ThinkingLevel[] }>("pi.getThinkingLevels", { sessionId })
+      .catch(() => ({ levels: getSupportedThinkingLevels(model) }));
+    const nextLevels =
+      levelsRes.levels.length > 0 ? levelsRes.levels : getSupportedThinkingLevels(model);
+    const currentThinking = get().openSessions[sessionId]?.state.thinkingLevel ?? "medium";
+    const resolvedThinking = nextLevels.includes(currentThinking)
+      ? currentThinking
+      : nextLevels[nextLevels.length - 1] ?? "off";
     set((s) => {
       const b = s.openSessions[sessionId];
       if (!b) return s;
       return {
         openSessions: {
           ...s.openSessions,
-          [sessionId]: { ...b, state: { ...b.state, model } },
+          [sessionId]: {
+            ...b,
+            availableThinkingLevels: nextLevels,
+            state: { ...b.state, model, thinkingLevel: resolvedThinking },
+          },
         },
       };
     });
@@ -622,6 +707,151 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         },
       };
     });
+  },
+
+  setSessionMode: async (patch) => {
+    const sessionId = get().activeSessionId;
+    if (!sessionId) {
+      await get().updateAppSettings({
+        ...(patch.permissionMode ? { defaultPermissionMode: patch.permissionMode } : {}),
+        ...(patch.workflowMode ? { defaultWorkflowMode: patch.workflowMode } : {}),
+      });
+      return;
+    }
+    const saved = await get().rpc<{ permissionMode: PermissionMode; workflowMode: WorkflowMode }>(
+      "session.setMode",
+      { sessionId, ...patch },
+    );
+    set((s) => {
+      const b = s.openSessions[sessionId];
+      if (!b) return s;
+      return {
+        openSessions: {
+          ...s.openSessions,
+          [sessionId]: {
+            ...b,
+            state: {
+              ...b.state,
+              permissionMode: saved.permissionMode,
+              workflowMode: saved.workflowMode,
+            },
+          },
+        },
+      };
+    });
+  },
+
+  archiveWorkspace: async (workspaceId, archived) => {
+    await get().rpc("workspace.update", { id: workspaceId, archived });
+    await get().refreshAll();
+    if (archived && get().activeWorkspaceId === workspaceId) {
+      const nextWs = get().workspaces.find((w) => !w.archived);
+      set({ activeWorkspaceId: nextWs?.id ?? null, noProjectMode: !nextWs });
+    }
+  },
+
+  archiveSession: async (sessionId, archived) => {
+    await get().rpc("session.archive", { sessionId, archived });
+    set((s) => ({
+      sessions: s.sessions.map((item) => (item.id === sessionId ? { ...item, archived } : item)),
+      ...(archived && s.activeSessionId === sessionId ? { activeSessionId: null } : {}),
+    }));
+  },
+
+  forkFromMessage: async (entryId) => {
+    const sessionId = get().activeSessionId;
+    if (!sessionId) return;
+    const prevBucket = get().openSessions[sessionId];
+    if (!prevBucket) return;
+    const res = await get().rpc<{
+      text?: string;
+      cancelled: boolean;
+      newSessionId?: string;
+      sessionFile?: string;
+      state?: PiSessionState;
+      transcript?: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
+    }>("pi.fork", { sessionId, entryId }, 30_000);
+    if (res.cancelled) return;
+
+    const targetId = res.newSessionId || sessionId;
+    const nextState = res.state ?? prevBucket.state;
+    const nextBucket: ActiveSessionBucket = {
+      ...prevBucket,
+      sessionId: targetId,
+      filePath: res.sessionFile ?? nextState.sessionFile ?? prevBucket.filePath,
+      state: { ...nextState, sessionName: nextState.sessionName ?? res.transcript?.name },
+      messages: res.transcript?.messages ?? prevBucket.messages,
+      streamingMessage: null,
+      stats: res.transcript?.stats ?? prevBucket.stats,
+      availableThinkingLevels:
+        nextState.availableThinkingLevels ?? prevBucket.availableThinkingLevels,
+      queues: { steering: [], followUp: [] },
+    };
+
+    set((s) => {
+      const nextOpen = { ...s.openSessions };
+      if (targetId !== sessionId) {
+        delete nextOpen[sessionId];
+      }
+      nextOpen[targetId] = nextBucket;
+      return {
+        viewMode: "chat",
+        activeSessionId: targetId,
+        openSessions: nextOpen,
+        composerPrefill: res.text || s.composerPrefill,
+      };
+    });
+
+    get().pushToast(get().messages.chat.forkedToast, "info");
+    const sessions = await get().rpc<SessionSummary[]>("session.list", { limit: 150 }).catch(() => get().sessions);
+    set({ sessions });
+  },
+
+  cloneActiveSession: async () => {
+    const sessionId = get().activeSessionId;
+    if (!sessionId) return;
+    const prevBucket = get().openSessions[sessionId];
+    if (!prevBucket) return;
+    const res = await get().rpc<{
+      cancelled: boolean;
+      newSessionId?: string;
+      sessionFile?: string;
+      state?: PiSessionState;
+      transcript?: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
+    }>("pi.clone", { sessionId }, 30_000);
+    if (res.cancelled) return;
+
+    const targetId = res.newSessionId || sessionId;
+    const nextState = res.state ?? prevBucket.state;
+    const nextBucket: ActiveSessionBucket = {
+      ...prevBucket,
+      sessionId: targetId,
+      filePath: res.sessionFile ?? nextState.sessionFile ?? prevBucket.filePath,
+      state: { ...nextState, sessionName: nextState.sessionName ?? res.transcript?.name },
+      messages: res.transcript?.messages ?? prevBucket.messages,
+      streamingMessage: null,
+      stats: res.transcript?.stats ?? prevBucket.stats,
+      availableThinkingLevels:
+        nextState.availableThinkingLevels ?? prevBucket.availableThinkingLevels,
+      queues: { steering: [], followUp: [] },
+    };
+
+    set((s) => {
+      const nextOpen = { ...s.openSessions };
+      if (targetId !== sessionId) {
+        delete nextOpen[sessionId];
+      }
+      nextOpen[targetId] = nextBucket;
+      return {
+        viewMode: "chat",
+        activeSessionId: targetId,
+        openSessions: nextOpen,
+      };
+    });
+
+    get().pushToast(get().messages.chat.clonedToast, "info");
+    const sessions = await get().rpc<SessionSummary[]>("session.list", { limit: 150 }).catch(() => get().sessions);
+    set({ sessions });
   },
 
   compactActiveSession: async () => {
@@ -753,6 +983,42 @@ function handleServerEvent(
 
   if (evt.topic === "workspace.changed") {
     set(() => ({ workspaces: evt.payload as WorkspaceEntry[] }));
+    return;
+  }
+
+  if (evt.topic === "session.archived_changed") {
+    const payload = evt.payload as { archivedIds?: string[] };
+    if (Array.isArray(payload.archivedIds)) {
+      const archivedSet = new Set(payload.archivedIds);
+      set((s) => ({
+        sessions: s.sessions.map((item) => ({
+          ...item,
+          archived: archivedSet.has(item.id),
+        })),
+      }));
+    }
+    return;
+  }
+
+  if (evt.topic === "pi.mode_changed" && evt.sessionId) {
+    const payload = evt.payload as { permissionMode?: PermissionMode; workflowMode?: WorkflowMode };
+    set((s) => {
+      const cur = s.openSessions[evt.sessionId!];
+      if (!cur) return s;
+      return {
+        openSessions: {
+          ...s.openSessions,
+          [evt.sessionId!]: {
+            ...cur,
+            state: {
+              ...cur.state,
+              permissionMode: payload.permissionMode ?? cur.state.permissionMode,
+              workflowMode: payload.workflowMode ?? cur.state.workflowMode,
+            },
+          },
+        },
+      };
+    });
     return;
   }
 

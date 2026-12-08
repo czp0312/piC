@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import { ChevronDown, KeyRound, LogIn, LogOut, Plus, RefreshCw, Trash2 } from "lucide-react";
-import type {
-  CustomModelDef,
-  CustomProviderConfig,
-  PiAuthProviderStatus,
-  PiModelsConfig,
-  ThinkingLevel,
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, KeyRound, LogIn, LogOut, Plus, RefreshCw, Search, ShieldCheck, Trash2 } from "lucide-react";
+import {
+  getSupportedThinkingLevels,
+  type CustomModelDef,
+  type CustomProviderConfig,
+  type PiAuthProviderStatus,
+  type PiModelsConfig,
+  type ThinkingLevel,
 } from "@pic/protocol";
 import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
@@ -38,6 +39,8 @@ export function ModelsSection() {
   const [newApiKey, setNewApiKey] = useState("");
   const [providerError, setProviderError] = useState("");
   const [newModelDraft, setNewModelDraft] = useState<Record<string, string>>({});
+  const [providerQuery, setProviderQuery] = useState("");
+  const [providerCategory, setProviderCategory] = useState<"all" | "popular" | "china" | "cloud">("all");
 
   async function loadData() {
     const [auths, custom] = await Promise.all([
@@ -127,6 +130,50 @@ export function ModelsSection() {
       ? `${piSettings.defaultProvider}/${piSettings.defaultModel}`
       : piSettings.defaultModel ?? "";
 
+  const selectedDefaultModelObj = useMemo(() => {
+    if (!defaultSpec) return null;
+    return (
+      availableModels.find(
+        (m) => `${m.provider}/${m.id}` === defaultSpec || m.id === defaultSpec,
+      ) ?? null
+    );
+  }, [availableModels, defaultSpec]);
+
+  const supportedDefaultThinkingLevels = useMemo(
+    () => getSupportedThinkingLevels(selectedDefaultModelObj),
+    [selectedDefaultModelObj],
+  );
+
+  const subscriptionProviders = useMemo(
+    () => authList.filter((p) => p.supportsOAuth),
+    [authList],
+  );
+
+  const filteredBuiltinApiProviders = useMemo(() => {
+    const q = providerQuery.trim().toLowerCase();
+    return authList
+      .filter((p) => p.supportsApiKey !== false)
+      .filter((p) => {
+        if (providerCategory !== "all" && p.category !== providerCategory) return false;
+        if (!q) return true;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          p.id.toLowerCase().includes(q) ||
+          (p.envVar || "").toLowerCase().includes(q)
+        );
+      })
+      .toSorted((a, b) => {
+        if (a.ready !== b.ready) return a.ready ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+  }, [authList, providerQuery, providerCategory]);
+
+  const resolvedDefaultThinking: ThinkingLevel = supportedDefaultThinkingLevels.includes(
+    piSettings.defaultThinkingLevel ?? "medium",
+  )
+    ? (piSettings.defaultThinkingLevel ?? "medium")
+    : supportedDefaultThinkingLevels[supportedDefaultThinkingLevels.length - 1] ?? "off";
+
   const handleSelectDefaultModel = (spec: string) => {
     if (!spec) {
       void updatePiSettings({ defaultProvider: undefined, defaultModel: undefined });
@@ -180,19 +227,14 @@ export function ModelsSection() {
 
         <SettingsRow label={msg.settings.models.defaultThinking}>
           <SelectDropdown<ThinkingLevel>
-            value={piSettings.defaultThinkingLevel ?? "medium"}
+            value={resolvedDefaultThinking}
             onChange={(v) => void updatePiSettings({ defaultThinkingLevel: v })}
             align="right"
             className="w-40"
-            options={[
-              { value: "off", label: msg.common.thinkingLevels.off },
-              { value: "minimal", label: msg.common.thinkingLevels.minimal },
-              { value: "low", label: msg.common.thinkingLevels.low },
-              { value: "medium", label: msg.common.thinkingLevels.medium },
-              { value: "high", label: msg.common.thinkingLevels.high },
-              { value: "xhigh", label: msg.common.thinkingLevels.xhigh },
-              { value: "max", label: msg.common.thinkingLevels.max },
-            ]}
+            options={supportedDefaultThinkingLevels.map((lvl) => ({
+              value: lvl,
+              label: msg.common.thinkingLevels[lvl],
+            }))}
           />
         </SettingsRow>
 
@@ -370,16 +412,137 @@ export function ModelsSection() {
         </SettingsRow>
       </SettingsCard>
 
-      {/* Subscriptions & Provider Auth */}
-      <SettingsCard title={msg.settings.models.authTitle}>
-        <div className="space-y-2.5">
-          {authList.map((p) => (
+      {/* 1. Subscriptions (Pi Built-in OAuth Providers) */}
+      <SettingsCard
+        title={msg.settings.models.subscriptionsTitle}
+        description={msg.settings.models.subscriptionsDesc}
+      >
+        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+          {subscriptionProviders.map((p) => (
+            <div
+              key={`sub-${p.id}`}
+              className="flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-[12px]"
+              style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 font-semibold">
+                  <ShieldCheck
+                    className="h-3.5 w-3.5 shrink-0"
+                    style={{ color: p.ready ? "var(--status-online)" : "var(--text-tertiary)" }}
+                  />
+                  <span className="truncate">{p.oauthName || p.name}</span>
+                </div>
+                <div className="mt-1 flex items-center gap-2 text-[11px]">
+                  <span
+                    className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                    style={{
+                      background: p.ready ? "rgba(46,158,104,0.16)" : "var(--bg-surface-3)",
+                      color: p.ready ? "var(--status-online)" : "var(--text-tertiary)",
+                    }}
+                  >
+                    {p.ready ? msg.settings.models.ready : msg.settings.models.notReady}
+                  </span>
+                  <span className="truncate font-mono text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
+                    {p.maskedKey || p.id}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    pushToast(
+                      formatMsg(msg.settings.models.oauthOpening, { name: p.oauthName || p.name }),
+                      "info",
+                    );
+                    await rpc("models.loginOAuth", { providerId: p.id }, 120_000);
+                    await loadData();
+                    void handleRefreshModels();
+                  }}
+                  className="macos-pill-btn flex items-center gap-1 px-3 py-1 font-medium"
+                  style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+                >
+                  <LogIn className="h-3 w-3" />
+                  <span>{msg.settings.models.signInOAuth}</span>
+                </button>
+                {p.hasStoredCredential && (
+                  <button
+                    type="button"
+                    title={msg.settings.models.logout}
+                    onClick={async () => {
+                      const next = await rpc<PiAuthProviderStatus[]>("models.removeAuth", {
+                        providerId: p.id,
+                      });
+                      setAuthList(next);
+                      void handleRefreshModels();
+                    }}
+                    className="rounded-full p-1.5 hover:bg-[var(--hover-bg)]"
+                    style={{ color: "var(--status-error)" }}
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </SettingsCard>
+
+      {/* 2. Pi Built-in API Providers */}
+      <SettingsCard
+        title={msg.settings.models.builtinApisTitle}
+        description={msg.settings.models.builtinApisDesc}
+      >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div
+            className="flex min-w-[200px] flex-1 items-center gap-2 rounded-xl px-3 py-1.5"
+            style={{ background: "var(--bg-input)", border: "1px solid var(--border-2)" }}
+          >
+            <Search className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-tertiary)" }} />
+            <input
+              value={providerQuery}
+              onChange={(e) => setProviderQuery(e.target.value)}
+              placeholder={msg.settings.models.searchProviders}
+              className="w-full bg-transparent text-[12px] outline-none"
+              style={{ color: "var(--text-primary)" }}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1">
+            {(
+              [
+                { id: "all", label: msg.settings.models.catAll },
+                { id: "popular", label: msg.settings.models.catPopular },
+                { id: "china", label: msg.settings.models.catChina },
+                { id: "cloud", label: msg.settings.models.catCloud },
+              ] as const
+            ).map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setProviderCategory(cat.id)}
+                className="rounded-full px-3 py-1 text-[11px] font-medium"
+                style={{
+                  background: providerCategory === cat.id ? "var(--accent)" : "var(--bg-surface-2)",
+                  color:
+                    providerCategory === cat.id ? "var(--accent-text)" : "var(--text-secondary)",
+                }}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          {filteredBuiltinApiProviders.map((p) => (
             <div
               key={p.id}
               className="flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-[12px]"
               style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
             >
-              <div className="min-w-[180px]">
+              <div className="min-w-[200px] flex-1">
                 <div className="flex items-center gap-2 font-semibold">
                   <span>{p.name}</span>
                   <span
@@ -392,8 +555,9 @@ export function ModelsSection() {
                     {p.ready ? msg.settings.models.ready : msg.settings.models.notReady}
                   </span>
                 </div>
-                <div className="mt-0.5 font-mono text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                  {p.maskedKey || (p.envConfigured ? `ENV: ${p.envVar}` : p.envVar || p.id)}
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
+                  <span>{p.maskedKey || (p.envConfigured ? `ENV: ${p.envVar}` : p.envVar || p.id)}</span>
+                  {p.baseUrl && <span className="truncate opacity-70">· {p.baseUrl}</span>}
                 </div>
               </div>
 
@@ -419,34 +583,17 @@ export function ModelsSection() {
                   <KeyRound className="h-3 w-3" />
                   <span>{msg.settings.models.setApiKey}</span>
                 </button>
-                {p.supportsOAuth && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      pushToast(
-                        formatMsg(msg.settings.models.oauthOpening, { name: p.name }),
-                        "info",
-                      );
-                      await rpc("models.loginOAuth", { providerId: p.id }, 120_000);
-                      await loadData();
-                    }}
-                    className="macos-pill-btn flex items-center gap-1 px-3 py-1 font-medium"
-                    style={{ background: "var(--accent)", color: "var(--accent-text)" }}
-                  >
-                    <LogIn className="h-3 w-3" />
-                    <span>{msg.settings.models.signInOAuth}</span>
-                  </button>
-                )}
                 {p.hasStoredCredential && (
                   <button
                     type="button"
+                    title={msg.settings.models.logout}
                     onClick={async () => {
                       const next = await rpc<PiAuthProviderStatus[]>("models.removeAuth", {
                         providerId: p.id,
                       });
                       setAuthList(next);
                     }}
-                    className="rounded-full p-1.5"
+                    className="rounded-full p-1.5 hover:bg-[var(--hover-bg)]"
                     style={{ color: "var(--status-error)" }}
                   >
                     <LogOut className="h-3.5 w-3.5" />
@@ -458,9 +605,10 @@ export function ModelsSection() {
         </div>
       </SettingsCard>
 
-      {/* Custom Compatible Providers (models.json) */}
+      {/* 3. Custom Compatible Providers (models.json) */}
       <SettingsCard
         title={msg.settings.models.customTitle}
+        description={msg.settings.models.customDesc}
         actions={
           <button
             type="button"

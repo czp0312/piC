@@ -11,6 +11,11 @@ export interface DesktopBridge {
     chromeVersion: string;
     nodeVersion: string;
   }>;
+  minimizeWindow?: () => Promise<void>;
+  toggleMaximizeWindow?: () => Promise<boolean>;
+  closeWindow?: () => Promise<void>;
+  isWindowMaximized?: () => Promise<boolean>;
+  onWindowMaximizedChange?: (cb: (maximized: boolean) => void) => () => void;
 }
 
 declare global {

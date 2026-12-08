@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Check, Download, Plus, Trash2, Upload, X } from "lucide-react";
-import type { ThemeMode, ThemeScheme } from "@pic/protocol";
+import { Check, Download, EyeOff, Plus, Trash2, Upload, X } from "lucide-react";
+import type { ContextIndicatorStyle, ThemeMode, ThemeScheme } from "@pic/protocol";
 import { BUILTIN_THEMES } from "../../../lib/themes.js";
 import { useAppStore } from "../../../stores/appStore.js";
+import { ContextMeterGraphic } from "../../chat/ContextMeter.js";
 import { SettingsCard, SettingsRow, ToggleSwitch } from "../../common/BrandMark.js";
 import { SelectDropdown } from "../../common/SelectDropdown.js";
 
@@ -313,6 +314,77 @@ export function AppearanceSection() {
             onChange={(v) => void updateAppSettings({ wrapCodeLines: v })}
           />
         </SettingsRow>
+
+        <SettingsRow label={msg.settings.appearance.contextMode}>
+          <div
+            className="inline-flex rounded-lg p-0.5 text-[12px]"
+            style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
+          >
+            {(
+              [
+                { id: "remaining", label: msg.settings.appearance.contextModeRemaining },
+                { id: "used", label: msg.settings.appearance.contextModeUsed },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => void updateAppSettings({ contextIndicatorMode: opt.id })}
+                className="rounded-md px-3 py-1 font-medium"
+                style={{
+                  background:
+                    (appSettings.contextIndicatorMode ?? "remaining") === opt.id
+                      ? "var(--bg-overlay)"
+                      : "transparent",
+                  color:
+                    (appSettings.contextIndicatorMode ?? "remaining") === opt.id
+                      ? "var(--text-primary)"
+                      : "var(--text-secondary)",
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </SettingsRow>
+
+        <div className="pt-3" style={{ borderTop: "0.5px solid var(--divider)" }}>
+          <div className="mb-2.5 text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
+            {msg.settings.appearance.contextStyle}
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {(["ring", "pie", "bar", "pill", "hidden"] as ContextIndicatorStyle[]).map((styleId) => {
+              const selected = (appSettings.contextIndicatorStyle ?? "ring") === styleId;
+              const styleLabel = msg.settings.appearance.contextStyles[styleId];
+              return (
+                <button
+                  key={styleId}
+                  type="button"
+                  onClick={() => void updateAppSettings({ contextIndicatorStyle: styleId })}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-[11.5px] transition-all hover:bg-[var(--hover-bg)]"
+                  style={{
+                    background: selected ? "var(--accent-tint)" : "var(--bg-surface-2)",
+                    border: `1.5px solid ${selected ? "var(--accent)" : "var(--border-1)"}`,
+                    color: selected ? "var(--text-primary)" : "var(--text-secondary)",
+                  }}
+                >
+                  <div className="flex h-6 items-center justify-center">
+                    {styleId === "hidden" ? (
+                      <EyeOff className="h-3.5 w-3.5 opacity-60" />
+                    ) : (
+                      <ContextMeterGraphic
+                        usedPercent={36}
+                        styleVariant={styleId}
+                        mode={appSettings.contextIndicatorMode ?? "remaining"}
+                      />
+                    )}
+                  </div>
+                  <span className="font-medium">{styleLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </SettingsCard>
 
       {/* Theme Cards */}

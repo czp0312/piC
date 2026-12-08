@@ -85,6 +85,7 @@ export function CommandPalette() {
       sessionId: item.session.id,
       sessionFile: item.session.filePath || undefined,
       workspaceId: item.workspace?.id,
+      noProject: item.session.isScratchpad,
       cwd: item.workspace?.path || item.session.cwd,
       remoteDeviceId: item.workspace?.remoteDeviceId,
     });
