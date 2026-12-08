@@ -421,7 +421,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    const nextH = Math.max(heroMode ? 76 : 44, Math.min(180, el.scrollHeight));
+    const nextH = Math.max(heroMode ? 68 : 38, Math.min(180, el.scrollHeight));
     el.style.height = `${nextH}px`;
   }, [text, heroMode]);
 
@@ -835,67 +835,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
           </div>
         )}
 
-        {/* Attachment Rail (Images + Files) */}
-        {hasAttachments && (
-          <div
-            className="flex flex-wrap gap-2 rounded-t-[20px] p-2.5 pb-2"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border-2)",
-              borderBottom: "none",
-            }}
-          >
-            {images.map((img, i) => (
-              <div
-                key={`img-${i}`}
-                className="relative h-14 w-14 overflow-hidden rounded-xl border border-[var(--border-1)]"
-              >
-                <img
-                  src={`data:${img.mimeType};base64,${img.data}`}
-                  alt="attachment"
-                  className="h-full w-full object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={() => setImages((prev) => prev.filter((_, idx) => idx !== i))}
-                  className="absolute top-1 right-1 rounded-full bg-black/65 p-0.5 text-white"
-                >
-                  <X className="h-2.5 w-2.5" />
-                </button>
-              </div>
-            ))}
-            {attachedFiles.map((file) => (
-              <div
-                key={file.id}
-                className="flex max-w-[220px] items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11.5px]"
-                style={{
-                  background: "var(--bg-surface-2)",
-                  border: "1px solid var(--border-1)",
-                  color: "var(--text-primary)",
-                }}
-              >
-                <FileText className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--pi-blue)" }} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{file.name}</div>
-                  <div className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                    {formatBytes(file.size)}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setAttachedFiles((prev) => prev.filter((item) => item.id !== file.id))
-                  }
-                  className="rounded-full p-0.5 opacity-60 hover:bg-[var(--hover-bg)] hover:opacity-100"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Main Input Box with Drag-and-Drop & Merged Send/Stop Control */}
+        {/* Unified Input Shell (Attachments + Textarea + Inline Action Footer) */}
         <div
           ref={inputShellRef}
           onDragOver={(e) => {
@@ -904,7 +844,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
           }}
           onDragLeave={() => setDragActive(false)}
           onDrop={handleDrop}
-          className={`relative transition-all ${hasAttachments ? "rounded-b-[20px]" : "rounded-[22px]"} ${heroMode ? "min-h-[92px]" : ""}`}
+          className="relative rounded-[22px] transition-all"
           style={{
             background: "var(--bg-input)",
             border: `1px solid ${
@@ -917,9 +857,65 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             boxShadow: focused ? "var(--focus-halo)" : "var(--shadow-card)",
           }}
         >
+          {/* Attachment Rail (Images + Files) inside the same focus shell */}
+          {hasAttachments && (
+            <div
+              className="flex flex-wrap gap-2 px-3 pt-2.5 pb-2"
+              style={{ borderBottom: "0.5px solid var(--divider)" }}
+            >
+              {images.map((img, i) => (
+                <div
+                  key={`img-${i}`}
+                  className="relative h-14 w-14 overflow-hidden rounded-xl border border-[var(--border-1)]"
+                >
+                  <img
+                    src={`data:${img.mimeType};base64,${img.data}`}
+                    alt="attachment"
+                    className="h-full w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setImages((prev) => prev.filter((_, idx) => idx !== i))}
+                    className="absolute top-1 right-1 rounded-full bg-black/65 p-0.5 text-white"
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+              ))}
+              {attachedFiles.map((file) => (
+                <div
+                  key={file.id}
+                  className="flex max-w-[220px] items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11.5px]"
+                  style={{
+                    background: "var(--bg-surface-2)",
+                    border: "1px solid var(--border-1)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--pi-blue)" }} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{file.name}</div>
+                    <div className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
+                      {formatBytes(file.size)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAttachedFiles((prev) => prev.filter((item) => item.id !== file.id))
+                    }
+                    className="rounded-full p-0.5 opacity-60 hover:bg-[var(--hover-bg)] hover:opacity-100"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <textarea
             ref={textareaRef}
-            rows={heroMode ? 3 : 1}
+            rows={heroMode ? 2 : 1}
             disabled={isReadOnly}
             value={text}
             onFocus={() => setFocused(true)}
@@ -934,108 +930,251 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                   ? msg.chat.placeholderStreaming
                   : msg.chat.placeholder
             }
-            className="max-h-[180px] min-h-[44px] w-full resize-none bg-transparent py-3 pr-20 pl-4 text-[14px] outline-none disabled:cursor-not-allowed disabled:opacity-55"
+            className={`max-h-[180px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[14px] leading-relaxed outline-none disabled:cursor-not-allowed disabled:opacity-55 ${
+              heroMode ? "min-h-[68px]" : "min-h-[38px]"
+            }`}
             style={{ color: "var(--text-primary)" }}
           />
 
-          {/* Merged Paseo-style Send / Stop Action Area */}
-          <div className="absolute right-2.5 bottom-2.5 flex items-center gap-1.5">
-            {isStreaming && !hasDraft ? (
+          {/* Inner Card Footer: Attach / Slash / Stream Behavior on Left; Thinking / Model / Send on Right */}
+          <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-2 text-[12px]">
+            <div className="flex min-w-0 items-center gap-1">
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={handleFileInputChange}
+              />
               <button
                 type="button"
-                title={msg.chat.stop}
-                onClick={handleStop}
-                className="macos-pill-btn flex h-8 w-8 items-center justify-center transition-transform active:scale-95"
-                style={{
-                  background: "var(--accent-tint)",
-                  border: "1px solid var(--accent)",
-                  color: "var(--accent)",
-                }}
+                title={msg.chat.attachFile}
+                onClick={() => fileRef.current?.click()}
+                className="macos-pill-btn flex h-7 w-7 shrink-0 items-center justify-center opacity-75 hover:bg-[var(--hover-bg)] hover:opacity-100"
+                style={{ color: "var(--text-secondary)" }}
               >
-                <Square className="h-3.5 w-3.5 fill-current" />
+                <Paperclip className="h-3.5 w-3.5" />
               </button>
-            ) : (
-              <>
-                {isStreaming && (
+              <button
+                type="button"
+                title="/commands"
+                onClick={() => {
+                  updateDraftText(text.startsWith("/") ? text : "/" + text);
+                  textareaRef.current?.focus();
+                }}
+                className="macos-pill-btn flex h-7 w-7 shrink-0 items-center justify-center opacity-75 hover:bg-[var(--hover-bg)] hover:opacity-100"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <Slash className="h-3.5 w-3.5" />
+              </button>
+
+              {isStreaming && (
+                <SegmentedControl<"steer" | "followUp">
+                  value={streamBehavior}
+                  onChange={setStreamBehavior}
+                  rounded="full"
+                  size="xs"
+                  className="ml-0.5 shrink-0"
+                  options={[
+                    { value: "steer", label: msg.chat.steer },
+                    { value: "followUp", label: msg.chat.followUp },
+                  ]}
+                />
+              )}
+            </div>
+
+            <div className="flex min-w-0 items-center gap-1">
+              {/* Model-Aware Thinking Level Picker */}
+              {supportedThinkingLevels.length > 1 && (
+                <div ref={thinkingSlotRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    title={msg.chat.thinkingLevel}
+                    onClick={() => togglePopover("thinking")}
+                    className="macos-pill-btn flex h-7 items-center gap-1 px-2 text-[11.5px] opacity-85 hover:bg-[var(--hover-bg)] hover:opacity-100"
+                    style={{
+                      color:
+                        currentThinking === "high" ||
+                        currentThinking === "xhigh" ||
+                        currentThinking === "max"
+                          ? "var(--pi-gold-ink)"
+                          : "var(--text-secondary)",
+                    }}
+                  >
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    <span className="whitespace-nowrap">
+                      {msg.common.thinkingLevels[currentThinking] ?? currentThinking}
+                    </span>
+                  </button>
+
+                  {openPopover === "thinking" && (
+                    <div
+                      className="macos-glass pic-popover-up-enter absolute right-0 bottom-9 z-30 w-40 rounded-2xl p-1.5"
+                      style={{
+                        background: "var(--bg-overlay)",
+                        border: "1px solid var(--border-2)",
+                        boxShadow: "var(--shadow-popover)",
+                      }}
+                    >
+                      {supportedThinkingLevels.map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => {
+                            setOpenPopover(null);
+                            if (activeSessionId) {
+                              void setSessionThinkingLevel(lvl);
+                            } else {
+                              void updatePiSettings({ defaultThinkingLevel: lvl });
+                            }
+                            textareaRef.current?.focus();
+                          }}
+                          className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
+                          style={{
+                            color: currentThinking === lvl ? "var(--accent)" : "var(--text-primary)",
+                            background: currentThinking === lvl ? "var(--accent-tint)" : undefined,
+                          }}
+                        >
+                          <span>{msg.common.thinkingLevels[lvl]}</span>
+                          {currentThinking === lvl && <Check className="h-3.5 w-3.5" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Two-Column Model Picker */}
+              <div className="relative min-w-0">
+                <button
+                  ref={modelTriggerRef}
+                  type="button"
+                  onClick={() => togglePopover("model")}
+                  className="macos-pill-btn flex h-7 max-w-[200px] items-center gap-1.5 px-2 text-[11.5px] font-medium opacity-90 hover:bg-[var(--hover-bg)] hover:opacity-100"
+                  style={{
+                    background: openPopover === "model" ? "var(--bg-surface-2)" : undefined,
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <Cpu className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--pi-blue)" }} />
+                  <span className="truncate">
+                    {currentModel ? `${currentModel.name || currentModel.id}` : msg.chat.modelSelect}
+                  </span>
+                  <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
+                </button>
+
+                {openPopover === "model" &&
+                  modelMenuCoords &&
+                  typeof document !== "undefined" &&
+                  createPortal(
+                    <div
+                      ref={modelPanelRef}
+                      className="fixed z-[70]"
+                      style={{
+                        top: modelMenuCoords.top,
+                        bottom: modelMenuCoords.bottom,
+                        left: modelMenuCoords.left,
+                      }}
+                    >
+                      <TwoColumnModelPanel
+                        placement={modelMenuCoords.placement}
+                        value={currentModelSpec}
+                        models={models}
+                        onClose={() => {
+                          setOpenPopover(null);
+                          textareaRef.current?.focus();
+                        }}
+                        onSelect={(_spec, modelObj) => {
+                          setOpenPopover(null);
+                          if (modelObj) {
+                            if (activeSessionId) {
+                              void setSessionModel(modelObj.provider, modelObj.id);
+                            } else {
+                              void updatePiSettings({
+                                defaultProvider: modelObj.provider,
+                                defaultModel: modelObj.id,
+                              });
+                            }
+                          }
+                          textareaRef.current?.focus();
+                        }}
+                      />
+                    </div>,
+                    document.body,
+                  )}
+              </div>
+
+              {/* Merged Send / Stop Action Area */}
+              <div className="ml-0.5 flex shrink-0 items-center gap-1">
+                {isStreaming && !hasDraft ? (
                   <button
                     type="button"
                     title={msg.chat.stop}
                     onClick={handleStop}
-                    className="macos-pill-btn flex h-7 w-7 items-center justify-center hover:bg-[var(--hover-bg)]"
+                    className="macos-pill-btn flex h-8 w-8 items-center justify-center transition-transform active:scale-95"
                     style={{
-                      background: "var(--bg-surface-2)",
-                      border: "0.5px solid var(--border-2)",
-                      color: "var(--text-secondary)",
+                      background: "var(--accent-tint)",
+                      border: "1px solid var(--accent)",
+                      color: "var(--accent)",
                     }}
                   >
-                    <Square className="h-2.5 w-2.5 fill-current" />
+                    <Square className="h-3.5 w-3.5 fill-current" />
                   </button>
+                ) : (
+                  <>
+                    {isStreaming && (
+                      <button
+                        type="button"
+                        title={msg.chat.stop}
+                        onClick={handleStop}
+                        className="macos-pill-btn flex h-7 w-7 items-center justify-center hover:bg-[var(--hover-bg)]"
+                        style={{
+                          background: "var(--bg-surface-2)",
+                          border: "0.5px solid var(--border-2)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        <Square className="h-2.5 w-2.5 fill-current" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      title={
+                        isStreaming
+                          ? streamBehavior === "steer"
+                            ? msg.chat.steer
+                            : msg.chat.followUp
+                          : msg.chat.send
+                      }
+                      disabled={!hasDraft}
+                      onClick={() => void handleSend()}
+                      className="macos-pill-btn flex h-8 w-8 items-center justify-center transition-all disabled:opacity-35"
+                      style={{
+                        background: "var(--accent)",
+                        color: "var(--accent-text)",
+                        boxShadow: hasDraft ? "0 2px 6px rgba(224, 118, 103, 0.28)" : undefined,
+                      }}
+                    >
+                      <ArrowUp className="h-4 w-4" />
+                    </button>
+                  </>
                 )}
-                <button
-                  type="button"
-                  title={
-                    isStreaming
-                      ? streamBehavior === "steer"
-                        ? msg.chat.steer
-                        : msg.chat.followUp
-                      : msg.chat.send
-                  }
-                  disabled={!hasDraft}
-                  onClick={() => void handleSend()}
-                  className="macos-pill-btn flex h-8 w-8 items-center justify-center transition-all disabled:opacity-35"
-                  style={{
-                    background: "var(--accent)",
-                    color: "var(--accent-text)",
-                    boxShadow: hasDraft ? "0 2px 6px rgba(224, 118, 103, 0.28)" : undefined,
-                  }}
-                >
-                  <ArrowUp className="h-4 w-4" />
-                </button>
-              </>
-            )}
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Bottom Control Row */}
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[12px]">
-          {/* Left Controls: Attach File, Slash, Project Selector, Permissions, Workflow Mode */}
-          <div className="flex flex-wrap items-center gap-1">
-            <input
-              ref={fileRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={handleFileInputChange}
-            />
-            <button
-              type="button"
-              title={msg.chat.attachFile}
-              onClick={() => fileRef.current?.click()}
-              className="macos-pill-btn flex h-7 items-center gap-1 px-2 opacity-80 hover:bg-[var(--hover-bg)] hover:opacity-100"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              <Paperclip className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              title="/commands"
-              onClick={() => {
-                updateDraftText(text.startsWith("/") ? text : "/" + text);
-                textareaRef.current?.focus();
-              }}
-              className="macos-pill-btn flex h-7 items-center gap-1 px-2 opacity-80 hover:bg-[var(--hover-bg)] hover:opacity-100"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              <Slash className="h-3.5 w-3.5" />
-            </button>
-
+        {/* Clean Single-Row Session Environment & Context Bar */}
+        <div className="mt-1.5 flex items-center justify-between gap-2 px-1.5 text-[11.5px]">
+          {/* Left: Workspace, Permission Mode, Workflow Mode */}
+          <div className="flex min-w-0 items-center gap-1">
             {/* Project Switcher (incl. No Project / Scratchpad) */}
-            <div ref={projectSlotRef} className="relative">
+            <div ref={projectSlotRef} className="relative min-w-0">
               <button
                 type="button"
                 title={msg.chat.projectSwitch}
                 onClick={() => togglePopover("project")}
-                className="macos-pill-btn flex h-7 max-w-[160px] items-center gap-1.5 px-2.5 text-[11.5px] font-medium hover:bg-[var(--hover-bg)]"
+                className="macos-pill-btn flex h-6.5 max-w-[160px] items-center gap-1.5 px-2 text-[11.5px] font-medium hover:bg-[var(--hover-bg)]"
                 style={{
                   background: openPopover === "project" ? "var(--bg-surface-2)" : undefined,
                   color: currentWorkspace ? "var(--text-primary)" : "var(--pi-blue-strong)",
@@ -1058,7 +1197,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
               {openPopover === "project" && (
                 <div
-                  className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-30 w-64 rounded-2xl p-1.5 text-[12px]"
+                  className="macos-glass pic-popover-up-enter absolute bottom-8 left-0 z-30 w-64 rounded-2xl p-1.5 text-[12px]"
                   style={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
@@ -1134,25 +1273,31 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
               )}
             </div>
 
+            <span
+              className="mx-0.5 h-3 w-px shrink-0"
+              style={{ background: "var(--divider)" }}
+              aria-hidden="true"
+            />
+
             {/* Permission Mode Selector */}
-            <div ref={permissionSlotRef} className="relative">
+            <div ref={permissionSlotRef} className="relative shrink-0">
               <button
                 type="button"
                 title={msg.chat.permissionMode}
                 onClick={() => togglePopover("permission")}
-                className="macos-pill-btn flex h-7 items-center gap-1.5 px-2.5 text-[11.5px] font-medium hover:bg-[var(--hover-bg)]"
+                className="macos-pill-btn flex h-6.5 items-center gap-1 px-2 text-[11.5px] font-medium hover:bg-[var(--hover-bg)]"
                 style={{
                   background: openPopover === "permission" ? "var(--bg-surface-2)" : undefined,
                   color: "var(--text-secondary)",
                 }}
               >
                 <Shield className="h-3 w-3 shrink-0" style={{ color: activePermissionMeta.dot }} />
-                <span>{activePermissionMeta.label}</span>
+                <span className="whitespace-nowrap">{activePermissionMeta.label}</span>
               </button>
 
               {openPopover === "permission" && (
                 <div
-                  className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-30 w-64 rounded-2xl p-1.5 text-[12px]"
+                  className="macos-glass pic-popover-up-enter absolute bottom-8 left-0 z-30 w-64 rounded-2xl p-1.5 text-[12px]"
                   style={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
@@ -1195,12 +1340,12 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             </div>
 
             {/* Workflow Mode Selector (Standard / Plan / Goal) */}
-            <div ref={workflowSlotRef} className="relative">
+            <div ref={workflowSlotRef} className="relative shrink-0">
               <button
                 type="button"
                 title={msg.chat.workflowMode}
                 onClick={() => togglePopover("workflow")}
-                className="macos-pill-btn flex h-7 items-center gap-1 px-2.5 text-[11.5px] font-medium hover:bg-[var(--hover-bg)]"
+                className="macos-pill-btn flex h-6.5 items-center gap-1 px-2 text-[11.5px] font-medium hover:bg-[var(--hover-bg)]"
                 style={{
                   background:
                     workflowMode === "plan"
@@ -1223,12 +1368,12 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                 ) : (
                   <Compass className="h-3 w-3 shrink-0" />
                 )}
-                <span>{activeWorkflowMeta.label}</span>
+                <span className="whitespace-nowrap">{activeWorkflowMeta.label}</span>
               </button>
 
               {openPopover === "workflow" && (
                 <div
-                  className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-30 w-60 rounded-2xl p-1.5 text-[12px]"
+                  className="macos-glass pic-popover-up-enter absolute bottom-8 left-0 z-30 w-60 rounded-2xl p-1.5 text-[12px]"
                   style={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
@@ -1268,147 +1413,13 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                 </div>
               )}
             </div>
-
-            {isStreaming && (
-              <SegmentedControl<"steer" | "followUp">
-                value={streamBehavior}
-                onChange={setStreamBehavior}
-                rounded="full"
-                size="xs"
-                className="ml-0.5"
-                options={[
-                  { value: "steer", label: msg.chat.steer },
-                  { value: "followUp", label: msg.chat.followUp },
-                ]}
-              />
-            )}
           </div>
 
-          {/* Right Controls: Context Meter, Model-Aware Thinking Picker, Two-Column Model Picker */}
-          <div className="relative flex items-center gap-1">
+          {/* Right: Context Meter */}
+          <div className="flex shrink-0 items-center">
             {activeSessionId && (
               <ContextMeter stats={bucket?.stats} onCompact={compactActiveSession} />
             )}
-
-            {/* Model-Aware Thinking Level Picker */}
-            {supportedThinkingLevels.length > 1 && (
-              <div ref={thinkingSlotRef} className="relative">
-                <button
-                  type="button"
-                  title={msg.chat.thinkingLevel}
-                  onClick={() => togglePopover("thinking")}
-                  className="macos-pill-btn flex h-7 items-center gap-1 px-2.5 opacity-85 hover:bg-[var(--hover-bg)] hover:opacity-100"
-                  style={{
-                    color:
-                      currentThinking === "high" ||
-                      currentThinking === "xhigh" ||
-                      currentThinking === "max"
-                        ? "var(--pi-gold-ink)"
-                        : "var(--text-secondary)",
-                  }}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>
-                    {msg.common.thinkingLevels[currentThinking] ?? currentThinking}
-                  </span>
-                </button>
-
-                {openPopover === "thinking" && (
-                  <div
-                    className="macos-glass pic-popover-up-enter absolute right-0 bottom-9 z-30 w-40 rounded-2xl p-1.5"
-                    style={{
-                      background: "var(--bg-overlay)",
-                      border: "1px solid var(--border-2)",
-                      boxShadow: "var(--shadow-popover)",
-                    }}
-                  >
-                    {supportedThinkingLevels.map((lvl) => (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => {
-                          setOpenPopover(null);
-                          if (activeSessionId) {
-                            void setSessionThinkingLevel(lvl);
-                          } else {
-                            void updatePiSettings({ defaultThinkingLevel: lvl });
-                          }
-                          textareaRef.current?.focus();
-                        }}
-                        className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
-                        style={{
-                          color: currentThinking === lvl ? "var(--accent)" : "var(--text-primary)",
-                          background: currentThinking === lvl ? "var(--accent-tint)" : undefined,
-                        }}
-                      >
-                        <span>{msg.common.thinkingLevels[lvl]}</span>
-                        {currentThinking === lvl && <Check className="h-3.5 w-3.5" />}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Two-Column Model Picker */}
-            <div className="relative">
-              <button
-                ref={modelTriggerRef}
-                type="button"
-                onClick={() => togglePopover("model")}
-                className="macos-pill-btn flex h-7 max-w-[230px] items-center gap-1.5 px-2.5 font-medium opacity-90 hover:bg-[var(--hover-bg)] hover:opacity-100"
-                style={{
-                  background: openPopover === "model" ? "var(--bg-surface-2)" : undefined,
-                  color: "var(--text-primary)",
-                }}
-              >
-                <Cpu className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--pi-blue)" }} />
-                <span className="truncate">
-                  {currentModel ? `${currentModel.name || currentModel.id}` : msg.chat.modelSelect}
-                </span>
-                <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
-              </button>
-
-              {openPopover === "model" &&
-                modelMenuCoords &&
-                typeof document !== "undefined" &&
-                createPortal(
-                  <div
-                    ref={modelPanelRef}
-                    className="fixed z-[70]"
-                    style={{
-                      top: modelMenuCoords.top,
-                      bottom: modelMenuCoords.bottom,
-                      left: modelMenuCoords.left,
-                    }}
-                  >
-                    <TwoColumnModelPanel
-                      placement={modelMenuCoords.placement}
-                      value={currentModelSpec}
-                      models={models}
-                      onClose={() => {
-                        setOpenPopover(null);
-                        textareaRef.current?.focus();
-                      }}
-                      onSelect={(_spec, modelObj) => {
-                        setOpenPopover(null);
-                        if (modelObj) {
-                          if (activeSessionId) {
-                            void setSessionModel(modelObj.provider, modelObj.id);
-                          } else {
-                            void updatePiSettings({
-                              defaultProvider: modelObj.provider,
-                              defaultModel: modelObj.id,
-                            });
-                          }
-                        }
-                        textareaRef.current?.focus();
-                      }}
-                    />
-                  </div>,
-                  document.body,
-                )}
-            </div>
           </div>
         </div>
       </div>

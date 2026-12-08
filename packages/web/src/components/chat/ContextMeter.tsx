@@ -233,7 +233,7 @@ export function ContextMeter({
             return next;
           });
         }}
-        className="macos-pill-btn flex h-7 items-center px-2 text-[11px] opacity-85 transition-all hover:bg-[var(--hover-bg)] hover:opacity-100"
+        className="macos-pill-btn flex h-6.5 items-center px-2 text-[11px] opacity-85 transition-all hover:bg-[var(--hover-bg)] hover:opacity-100"
         style={{ color: "var(--text-secondary)" }}
       >
         <ContextMeterGraphic usedPercent={usedPct} styleVariant={styleVariant} mode={mode} />

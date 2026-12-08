@@ -1,8 +1,12 @@
 import { memo, useMemo, useState } from "react";
 import Markdown from "react-markdown";
+import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import "katex/dist/katex.min.css";
 import hljs from "highlight.js";
 import { Check, Copy } from "lucide-react";
+import { normalizeMathDelimiters } from "../../lib/markdownMath.js";
 import { useAppStore } from "../../stores/appStore.js";
 
 const CodeBlock = memo(function CodeBlock({ language, code }: { language?: string; code: string }) {
@@ -103,10 +107,13 @@ const CodeBlock = memo(function CodeBlock({ language, code }: { language?: strin
 });
 
 export const MarkdownBlock = memo(function MarkdownBlock({ content }: { content: string }) {
+  const normalizedContent = useMemo(() => normalizeMathDelimiters(content), [content]);
+
   return (
     <div className="claude-prose min-w-0 break-words">
       <Markdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}
         components={{
           pre({ children }) {
             return <>{children}</>;
@@ -126,7 +133,7 @@ export const MarkdownBlock = memo(function MarkdownBlock({ content }: { content:
           },
         }}
       >
-        {content}
+        {normalizedContent}
       </Markdown>
     </div>
   );

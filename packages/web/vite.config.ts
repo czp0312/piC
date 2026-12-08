@@ -32,6 +32,13 @@ export default defineConfig({
             return "vendor-charts";
           }
           if (
+            norm.includes("/node_modules/katex/") ||
+            norm.includes("/node_modules/rehype-katex/") ||
+            norm.includes("/node_modules/remark-math/")
+          ) {
+            return "vendor-math";
+          }
+          if (
             norm.includes("/node_modules/react-markdown/") ||
             norm.includes("/node_modules/remark-") ||
             norm.includes("/node_modules/unified/") ||

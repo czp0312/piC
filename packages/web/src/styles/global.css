@@ -468,6 +468,22 @@ button:disabled,
   }
 }
 
+.claude-prose .katex {
+  font-size: 1.04em;
+  color: var(--text-primary);
+}
+
+.claude-prose .katex-display {
+  margin: 0.75em 0;
+  padding: 0.25rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.claude-prose .katex-display > .katex {
+  white-space: nowrap;
+}
+
 .pic-backdrop-enter {
   animation: pic-backdrop-in 200ms var(--ease-out) forwards;
 }
