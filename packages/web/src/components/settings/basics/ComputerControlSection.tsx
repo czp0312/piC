@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Monitor } from "lucide-react";
 import { formatMsg } from "../../../i18n/index.js";
+import { formatPlatformLabel } from "../../../lib/format.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, SettingsRow, ToggleSwitch } from "../../common/BrandMark.js";
 import { SelectDropdown } from "../../common/SelectDropdown.js";
@@ -88,7 +89,7 @@ export function ComputerControlSection() {
             <div className="flex items-center gap-2 font-medium">
               <Monitor className="h-4 w-4" style={{ color: "var(--accent)" }} />
               <span>
-                {status.platform} ({status.arch}) ·{" "}
+                {formatPlatformLabel(status.platform, status.arch)} ·{" "}
                 {status.cuaMcpConfigured
                   ? msg.settings.computer.desktopMcpActive
                   : msg.settings.computer.nativeShellTools}

@@ -34,3 +34,18 @@ export function formatExactWithCompact(value: number): string {
   }
   return rounded.toLocaleString();
 }
+
+/**
+ * Format Node.js process.platform / process.arch into a human-readable OS label.
+ */
+export function formatPlatformLabel(platform?: string, arch?: string): string {
+  const osName =
+    platform === "win32"
+      ? "Windows"
+      : platform === "darwin"
+        ? "macOS"
+        : platform === "linux"
+          ? "Linux"
+          : platform || "Web";
+  return arch ? `${osName} ${arch}` : osName;
+}

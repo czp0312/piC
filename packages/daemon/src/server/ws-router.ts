@@ -344,6 +344,7 @@ export class DaemonServer {
           version: this.services.version,
           hostname: os.hostname(),
           platform: process.platform,
+          arch: process.arch,
           piStatus,
           mobileEnabled: settings.mobileAccess.enabled,
           authRequired: settings.mobileAccess.requirePassword || settings.mobileAccess.hasPassword,
@@ -486,6 +487,7 @@ export class DaemonServer {
         protocolVersion: PROTOCOL_VERSION,
         hostname: os.hostname(),
         platform: process.platform,
+        arch: process.arch,
         features: {
           piRpc: true,
           marketplace: true,

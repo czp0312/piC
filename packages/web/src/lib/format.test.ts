@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCompactNumber, formatExactWithCompact } from "./format.js";
+import { formatCompactNumber, formatExactWithCompact, formatPlatformLabel } from "./format.js";
 
 describe("formatCompactNumber", () => {
   it("formats integers and small numbers directly", () => {
@@ -28,5 +28,15 @@ describe("formatExactWithCompact", () => {
   it("includes both compact unit and exact number above 1000", () => {
     expect(formatExactWithCompact(500)).toBe("500");
     expect(formatExactWithCompact(150_000_000)).toMatch(/^150M \(/);
+  });
+});
+
+describe("formatPlatformLabel", () => {
+  it("maps Node.js process.platform constants to human-readable OS and architecture", () => {
+    expect(formatPlatformLabel("win32", "x64")).toBe("Windows x64");
+    expect(formatPlatformLabel("darwin", "arm64")).toBe("macOS arm64");
+    expect(formatPlatformLabel("linux", "x64")).toBe("Linux x64");
+    expect(formatPlatformLabel("win32")).toBe("Windows");
+    expect(formatPlatformLabel(undefined, undefined)).toBe("Web");
   });
 });

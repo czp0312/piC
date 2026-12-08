@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { BookOpen, Check, Copy, ExternalLink, GitBranch, Users } from "lucide-react";
+import { formatPlatformLabel } from "../../../lib/format.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { BrandStarburst, SettingsCard } from "../../common/BrandMark.js";
 import { UpdatesCard } from "../basics/UpdatesCard.js";
@@ -16,6 +17,7 @@ export function AboutSection() {
       version: serverInfo?.version ?? "0.1.0",
       serverId: serverInfo?.serverId,
       platform: serverInfo?.platform,
+      arch: serverInfo?.arch,
       hostname: serverInfo?.hostname,
       piStatus: serverInfo?.piStatus,
     },
@@ -68,7 +70,10 @@ export function AboutSection() {
           {[
             [msg.settings.about.piCliVersion, serverInfo?.piStatus.version ?? msg.settings.about.notFound],
             [msg.settings.about.daemonServerId, serverInfo?.serverId ?? "—"],
-            [msg.settings.about.platform, `${serverInfo?.platform ?? "web"} (${serverInfo?.hostname ?? ""})`],
+            [
+              msg.settings.about.platform,
+              `${formatPlatformLabel(serverInfo?.platform, serverInfo?.arch)}${serverInfo?.hostname ? ` (${serverInfo.hostname})` : ""}`,
+            ],
             [msg.settings.about.agentDir, serverInfo?.piStatus.agentDir ?? "—"],
           ].map(([k, v]) => (
             <div

@@ -28,6 +28,7 @@ export const ServerHelloOkSchema = z.looseObject({
   protocolVersion: z.number().int().positive(),
   hostname: z.string(),
   platform: z.string(),
+  arch: z.string().optional(),
   features: z.record(z.string(), z.boolean()),
   piStatus: PiCliStatusSchema,
 });
