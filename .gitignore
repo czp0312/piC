@@ -1,12 +1,17 @@
 # Reference repositories (never commit)
 references/
 
+# Internal planning documents (never publish)
+plan.md
+docs/IMPLEMENTATION_PLAN.md
+
 # Dependencies
 node_modules/
 .pnpm-store/
 
 # Build outputs
 dist/
+dist-bundle/
 build/
 release/
 *.tsbuildinfo
