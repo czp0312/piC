@@ -4,6 +4,7 @@ import type { RemoteDeviceProfile, RemoteDeviceRuntimeStatus } from "@pic/protoc
 import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
+import { SegmentedControl } from "../../common/SegmentedControl.js";
 
 export function RemoteDevicesSection() {
   const msg = useAppStore((s) => s.messages);
@@ -157,41 +158,47 @@ export function RemoteDevicesSection() {
           </div>
         }
       >
-        <div
-          className="mb-4 inline-flex rounded-full p-0.5 text-[12px]"
-          style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-1)" }}
-        >
-          {(
-            [
-              { id: "wsl", label: msg.settings.remote.wslTab, icon: Terminal },
-              { id: "ssh", label: msg.settings.remote.sshTab, icon: Server },
-              { id: "docker", label: msg.settings.remote.dockerTab, icon: Box },
-            ] as const
-          ).map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className="flex items-center gap-1.5 rounded-full px-3.5 py-1 font-medium transition-all"
-                style={{
-                  background: tab === t.id ? "var(--bg-surface-1)" : "transparent",
-                  color: tab === t.id ? "var(--text-primary)" : "var(--text-secondary)",
-                  boxShadow: tab === t.id ? "0 1px 2px rgba(0,0,0,0.06)" : undefined,
-                }}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
+        <div className="mb-4">
+          <SegmentedControl<"wsl" | "ssh" | "docker">
+            value={tab}
+            onChange={setTab}
+            rounded="full"
+            options={[
+              {
+                value: "wsl",
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Terminal className="h-3.5 w-3.5" />
+                    <span>{msg.settings.remote.wslTab}</span>
+                  </span>
+                ),
+              },
+              {
+                value: "ssh",
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Server className="h-3.5 w-3.5" />
+                    <span>{msg.settings.remote.sshTab}</span>
+                  </span>
+                ),
+              },
+              {
+                value: "docker",
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Box className="h-3.5 w-3.5" />
+                    <span>{msg.settings.remote.dockerTab}</span>
+                  </span>
+                ),
+              },
+            ]}
+          />
         </div>
 
         {/* Collapsible Add Form */}
         {showAddForm && (
           <div
-            className="mb-4 space-y-3 rounded-2xl p-4 text-[12px]"
+            className="pic-popover-enter mb-4 space-y-3 rounded-2xl p-4 text-[12px]"
             style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-2)" }}
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -305,7 +312,7 @@ export function RemoteDevicesSection() {
                     <input
                       value={identityFile}
                       onChange={(e) => setIdentityFile(e.target.value)}
-                      placeholder="~/.ssh/id_ed25519"
+                      placeholder={msg.settings.remote.keyPathPlaceholder}
                       className="w-full rounded-xl px-3 py-2 font-mono outline-none"
                       style={{
                         background: "var(--bg-input)",

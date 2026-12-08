@@ -140,7 +140,7 @@ export function BranchDrawer({
 
   return (
     <div
-      className="macos-glass flex h-full w-80 shrink-0 flex-col overflow-hidden rounded-[18px]"
+      className="macos-glass pic-drawer-right-enter flex h-full w-80 shrink-0 flex-col overflow-hidden rounded-[18px]"
       style={{
         background: "var(--bg-panel)",
         border: "1px solid var(--border-1)",

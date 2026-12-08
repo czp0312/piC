@@ -93,7 +93,7 @@ export function HooksSection() {
       >
         {showCreate && (
           <div
-            className="mb-4 space-y-3 rounded-2xl p-4 text-[12px]"
+            className="pic-popover-enter mb-4 space-y-3 rounded-2xl p-4 text-[12px]"
             style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-2)" }}
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -123,11 +123,15 @@ export function HooksSection() {
                   onChange={setEvent}
                   className="w-full"
                   options={[
-                    { value: "tool_call", label: "tool_call" },
-                    { value: "tool_result", label: "tool_result" },
-                    { value: "before_agent_start", label: "before_agent_start" },
-                    { value: "session_start", label: "session_start" },
-                    { value: "turn_end", label: "turn_end" },
+                    { value: "tool_call", label: msg.settings.hooks.events.tool_call, description: "tool_call" },
+                    { value: "tool_result", label: msg.settings.hooks.events.tool_result, description: "tool_result" },
+                    {
+                      value: "before_agent_start",
+                      label: msg.settings.hooks.events.before_agent_start,
+                      description: "before_agent_start",
+                    },
+                    { value: "session_start", label: msg.settings.hooks.events.session_start, description: "session_start" },
+                    { value: "turn_end", label: msg.settings.hooks.events.turn_end, description: "turn_end" },
                   ]}
                 />
               </div>
@@ -139,7 +143,7 @@ export function HooksSection() {
                 <input
                   value={matcher}
                   onChange={(e) => setMatcher(e.target.value)}
-                  placeholder="bash"
+                  placeholder={msg.settings.hooks.matcherPlaceholder}
                   className="w-full rounded-xl px-3 py-2 font-mono outline-none"
                   style={{
                     background: "var(--bg-input)",
@@ -158,10 +162,10 @@ export function HooksSection() {
                   onChange={setAction}
                   className="w-full"
                   options={[
-                    { value: "confirm", label: "confirm" },
-                    { value: "block", label: "block" },
-                    { value: "notify", label: "notify" },
-                    { value: "shell", label: "shell" },
+                    { value: "confirm", label: msg.settings.hooks.actions.confirm, description: "confirm" },
+                    { value: "block", label: msg.settings.hooks.actions.block, description: "block" },
+                    { value: "notify", label: msg.settings.hooks.actions.notify, description: "notify" },
+                    { value: "shell", label: msg.settings.hooks.actions.shell, description: "shell" },
                   ]}
                 />
               </div>
@@ -228,10 +232,11 @@ export function HooksSection() {
                     <Webhook className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
                     <span>{r.name}</span>
                     <span
-                      className="rounded-full px-2 py-0.5 font-mono text-[10px]"
+                      className="rounded-full px-2 py-0.5 text-[10px]"
                       style={{ background: "var(--bg-overlay)", color: "var(--pi-blue-strong)" }}
                     >
-                      {r.event} · {r.matcher} → {r.action}
+                      {msg.settings.hooks.events[r.event]} · <code className="font-mono">{r.matcher}</code> →{" "}
+                      {msg.settings.hooks.actions[r.action]}
                     </span>
                   </div>
                   {r.payload && (

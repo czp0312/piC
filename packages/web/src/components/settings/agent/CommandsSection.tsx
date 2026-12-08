@@ -81,7 +81,7 @@ export function CommandsSection() {
       >
         {showCreate && (
           <div
-            className="mb-4 space-y-3 rounded-2xl p-4 text-[12px]"
+            className="pic-popover-enter mb-4 space-y-3 rounded-2xl p-4 text-[12px]"
             style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-2)" }}
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -126,8 +126,8 @@ export function CommandsSection() {
                   onChange={setScope}
                   className="w-full"
                   options={[
-                    { value: "user", label: msg.common.userScope },
-                    { value: "project", label: msg.common.projectScope },
+                    { value: "user", label: msg.common.userScope, description: msg.common.userScopeDesc },
+                    { value: "project", label: msg.common.projectScope, description: msg.common.projectScopeDesc },
                   ]}
                 />
               </div>

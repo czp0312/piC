@@ -211,7 +211,7 @@ export function ContextMeter({
 
       {open && (
         <div
-          className="macos-glass pic-popover-enter absolute right-0 bottom-9 z-30 w-64 rounded-2xl p-3 text-[12px]"
+          className="macos-glass pic-popover-up-enter absolute right-0 bottom-9 z-30 w-64 rounded-2xl p-3 text-[12px]"
           style={{
             background: "var(--bg-overlay)",
             border: "1px solid var(--border-2)",

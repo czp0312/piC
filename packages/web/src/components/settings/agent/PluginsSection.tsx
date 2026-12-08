@@ -14,6 +14,7 @@ import type { InstalledPackageInfo, MarketplacePackage, PackageCategory } from "
 import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
+import { SegmentedControl } from "../../common/SegmentedControl.js";
 import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 const BUILTIN_IDS = [
@@ -34,7 +35,7 @@ export function PluginsSection() {
 
   const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
 
-  const [tab, setTab] = useState<"installed" | "marketplace">("marketplace");
+  const [tab, setTab] = useState<"installed" | "marketplace">("installed");
   const [installed, setInstalled] = useState<InstalledPackageInfo[]>([]);
   const [manualSource, setManualSource] = useState("");
   const [installLocal, setInstallLocal] = useState(false);
@@ -166,37 +167,19 @@ export function PluginsSection() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          className="inline-flex rounded-lg p-0.5 text-[12px]"
-          style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
-        >
-          <button
-            type="button"
-            onClick={() => setTab("marketplace")}
-            className="rounded-md px-3 py-1 font-medium"
-            style={{
-              background: tab === "marketplace" ? "var(--bg-overlay)" : "transparent",
-              color: tab === "marketplace" ? "var(--text-primary)" : "var(--text-secondary)",
-            }}
-          >
-            {msg.settings.plugins.marketplaceTab}
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("installed")}
-            className="rounded-md px-3 py-1 font-medium"
-            style={{
-              background: tab === "installed" ? "var(--bg-overlay)" : "transparent",
-              color: tab === "installed" ? "var(--text-primary)" : "var(--text-secondary)",
-            }}
-          >
-            {msg.settings.plugins.installedTab} ({installed.length})
-          </button>
-        </div>
+        <SegmentedControl<"installed" | "marketplace">
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "installed", label: `${msg.settings.plugins.installedTab} (${installed.length})` },
+            { value: "marketplace", label: msg.settings.plugins.marketplaceTab },
+          ]}
+        />
 
         {tab === "installed" && (
           <button
             type="button"
+            disabled={busyPkg === "__update_all__"}
             onClick={async () => {
               setBusyPkg("__update_all__");
               try {
@@ -207,7 +190,7 @@ export function PluginsSection() {
                 setBusyPkg(null);
               }
             }}
-            className="macos-pill-btn flex items-center gap-1 px-3 py-1.5 text-[12px]"
+            className="macos-pill-btn flex items-center gap-1 px-3 py-1.5 text-[12px] hover:bg-[var(--hover-bg)]"
             style={{ border: "1px solid var(--border-2)" }}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${busyPkg === "__update_all__" ? "animate-spin" : ""}`} />
@@ -242,7 +225,7 @@ export function PluginsSection() {
       )}
 
       {tab === "installed" ? (
-        <>
+        <div key="installed" className="pic-view-enter space-y-4">
           <SettingsCard title={msg.settings.plugins.manualInstall}>
             <div className="flex flex-wrap gap-2">
               <input
@@ -344,8 +327,9 @@ export function PluginsSection() {
               })}
             </div>
           </SettingsCard>
-        </>
+        </div>
       ) : (
+        <div key="marketplace" className="pic-view-enter">
         <SettingsCard
           title={msg.settings.plugins.catalogTitle}
           description={formatMsg(msg.settings.plugins.catalogSummary, {
@@ -529,6 +513,7 @@ export function PluginsSection() {
             </div>
           )}
         </SettingsCard>
+        </div>
       )}
     </div>
   );

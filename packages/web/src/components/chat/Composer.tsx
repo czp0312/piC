@@ -37,6 +37,7 @@ import {
 } from "@pic/protocol";
 import { useAppStore } from "../../stores/appStore.js";
 import { TwoColumnModelPanel } from "../common/ModelSelector.js";
+import { SegmentedControl } from "../common/SegmentedControl.js";
 import { ContextMeter } from "./ContextMeter.js";
 
 interface AttachedFileDraft {
@@ -711,7 +712,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
               {openPopover === "project" && (
                 <div
-                  className="macos-glass pic-popover-enter absolute bottom-9 left-0 z-30 w-64 rounded-2xl p-1.5 text-[12px]"
+                  className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-30 w-64 rounded-2xl p-1.5 text-[12px]"
                   style={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
@@ -727,10 +728,15 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                       color: !currentWorkspace ? "var(--accent)" : "var(--text-primary)",
                     }}
                   >
-                    <span className="flex items-center gap-2 font-medium">
-                      <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-                      <span>{msg.chat.noProjectOption}</span>
-                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 font-medium">
+                        <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                        <span>{msg.chat.noProjectOption}</span>
+                      </div>
+                      <div className="pl-5.5 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
+                        {msg.chat.noProjectDesc}
+                      </div>
+                    </div>
                     {!currentWorkspace && <Check className="h-3.5 w-3.5 shrink-0" />}
                   </button>
 
@@ -800,7 +806,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
               {openPopover === "permission" && (
                 <div
-                  className="macos-glass pic-popover-enter absolute bottom-9 left-0 z-30 w-64 rounded-2xl p-1.5 text-[12px]"
+                  className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-30 w-64 rounded-2xl p-1.5 text-[12px]"
                   style={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
@@ -875,7 +881,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
               {openPopover === "workflow" && (
                 <div
-                  className="macos-glass pic-popover-enter absolute bottom-9 left-0 z-30 w-60 rounded-2xl p-1.5 text-[12px]"
+                  className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-30 w-60 rounded-2xl p-1.5 text-[12px]"
                   style={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
@@ -916,34 +922,17 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             </div>
 
             {isStreaming && (
-              <div
-                className="ml-0.5 inline-flex rounded-full p-0.5 text-[11px]"
-                style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setStreamBehavior("steer")}
-                  className="rounded-full px-2 py-0.5"
-                  style={{
-                    background: streamBehavior === "steer" ? "var(--bg-overlay)" : "transparent",
-                    color: streamBehavior === "steer" ? "var(--text-primary)" : "var(--text-tertiary)",
-                  }}
-                >
-                  {msg.chat.steer}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStreamBehavior("followUp")}
-                  className="rounded-full px-2 py-0.5"
-                  style={{
-                    background: streamBehavior === "followUp" ? "var(--bg-overlay)" : "transparent",
-                    color:
-                      streamBehavior === "followUp" ? "var(--text-primary)" : "var(--text-tertiary)",
-                  }}
-                >
-                  {msg.chat.followUp}
-                </button>
-              </div>
+              <SegmentedControl<"steer" | "followUp">
+                value={streamBehavior}
+                onChange={setStreamBehavior}
+                rounded="full"
+                size="xs"
+                className="ml-0.5"
+                options={[
+                  { value: "steer", label: msg.chat.steer },
+                  { value: "followUp", label: msg.chat.followUp },
+                ]}
+              />
             )}
           </div>
 
@@ -978,7 +967,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
 
                 {openPopover === "thinking" && (
                   <div
-                    className="macos-glass pic-popover-enter absolute right-0 bottom-9 z-30 w-40 rounded-2xl p-1.5"
+                    className="macos-glass pic-popover-up-enter absolute right-0 bottom-9 z-30 w-40 rounded-2xl p-1.5"
                     style={{
                       background: "var(--bg-overlay)",
                       border: "1px solid var(--border-2)",
@@ -1030,6 +1019,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
               {openPopover === "model" && (
                 <div className="absolute right-0 bottom-9 z-40">
                   <TwoColumnModelPanel
+                    placement="top"
                     value={currentModelSpec}
                     models={models}
                     onSelect={(_spec, modelObj) => {

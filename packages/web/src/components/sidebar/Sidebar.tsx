@@ -298,7 +298,7 @@ export function Sidebar() {
             e.preventDefault();
             openProjectContextMenu(ws, e.clientX, e.clientY);
           }}
-          className="group flex min-h-[34px] items-center gap-1 rounded-[11px] px-1.5 py-1 transition-all hover:bg-[var(--hover-bg)]"
+          className="group relative flex min-h-[34px] items-center gap-1 rounded-[11px] px-1.5 py-1 transition-colors hover:bg-[var(--hover-bg)]"
           style={{
             background: isSelected ? "var(--bg-surface-1)" : undefined,
             border: isSelected ? "1px solid var(--border-1)" : "1px solid transparent",
@@ -348,7 +348,7 @@ export function Sidebar() {
                   e.stopPropagation();
                   openSettings("remote");
                 }}
-                className="max-w-[68px] shrink-0 truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium group-hover:hidden hover:opacity-85"
+                className="max-w-[68px] shrink-0 truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium transition-opacity duration-150 group-hover:opacity-0"
                 style={{
                   background: remoteStatus === "online" ? "var(--pi-blue-tint)" : "var(--bg-surface-2)",
                   color: remoteStatus === "online" ? "var(--pi-blue-strong)" : "var(--text-tertiary)",
@@ -360,13 +360,20 @@ export function Sidebar() {
             )}
           </button>
 
-          {/* Compact lightweight inline actions (New Chat + More Menu) */}
+          {/* Zero-reflow compositor hover-reveal inline actions */}
           <div
-            className={`flex shrink-0 items-center gap-0.5 transition-opacity duration-150 ${
+            className={`absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5 rounded-[8px] px-0.5 ${
               menuOpenForRow
-                ? "opacity-100"
-                : "w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:opacity-100 group-focus-within:w-auto group-focus-within:opacity-100"
+                ? "pointer-events-auto translate-x-0 opacity-100"
+                : "pointer-events-none translate-x-1 opacity-0 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-x-0 group-focus-within:opacity-100"
             }`}
+            style={{
+              background: isSelected ? "var(--bg-surface-1)" : "var(--bg-overlay)",
+              border: "0.5px solid var(--border-1)",
+              boxShadow: "0 1px 4px rgba(0, 0, 0, 0.06)",
+              transition:
+                "opacity var(--dur-micro, 140ms) var(--ease-out), transform var(--dur-micro, 140ms) var(--ease-out)",
+            }}
           >
             <button
               type="button"
@@ -375,7 +382,7 @@ export function Sidebar() {
                 e.stopPropagation();
                 void createNewSession(ws.id);
               }}
-              className="flex h-6 w-6 items-center justify-center rounded-lg hover:bg-[var(--bg-overlay)]"
+              className="pic-pressable flex h-6 w-6 items-center justify-center rounded-[6px] hover:bg-[var(--hover-bg)]"
               style={{ color: "var(--text-secondary)" }}
             >
               <Plus className="h-3.5 w-3.5" />
@@ -392,7 +399,7 @@ export function Sidebar() {
                   openProjectContextMenu(ws, rect.left, rect.bottom + 6);
                 }
               }}
-              className="flex h-6 w-6 items-center justify-center rounded-lg hover:bg-[var(--bg-overlay)]"
+              className="pic-pressable flex h-6 w-6 items-center justify-center rounded-[6px] hover:bg-[var(--hover-bg)]"
               style={{ color: "var(--text-secondary)" }}
             >
               <MoreHorizontal className="h-3.5 w-3.5" />
@@ -490,18 +497,19 @@ export function Sidebar() {
       </div>
 
       {/* Scrollable Projects, Scratchpad & Archived Lists */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2.5 py-1">
+      <div className="pic-scroll-stable flex min-h-0 flex-1 flex-col overflow-y-auto px-2.5 py-1">
         {(scratchpadSessions.length > 0 || noProjectMode) && (
           <div className="mb-2.5">
             <div className="flex items-center justify-between px-2 py-1">
               <button
                 type="button"
+                title={msg.sidebar.scratchpadDesc}
                 onClick={() => selectWorkspace(null)}
-                className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide"
+                className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold tracking-wide"
                 style={{ color: noProjectMode ? "var(--accent)" : "var(--text-tertiary)" }}
               >
-                <MessageSquare className="h-3 w-3" />
-                <span>{msg.sidebar.scratchpad}</span>
+                <MessageSquare className="h-3 w-3 shrink-0" />
+                <span className="truncate">{msg.sidebar.scratchpad}</span>
               </button>
               <button
                 type="button"
@@ -565,7 +573,7 @@ export function Sidebar() {
               className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-[11px] font-medium hover:bg-[var(--hover-bg)]"
               style={{ color: "var(--text-tertiary)" }}
             >
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-1.5 tabular-nums">
                 <Archive className="h-3.5 w-3.5" />
                 <span>{formatMsg(msg.sidebar.archivedSection, { count: totalArchived })}</span>
               </span>

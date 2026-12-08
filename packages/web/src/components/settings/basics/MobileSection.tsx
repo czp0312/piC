@@ -61,7 +61,10 @@ export function MobileSection() {
           />
         </SettingsRow>
 
-        <SettingsRow label={msg.settings.general.mobileLan}>
+        <SettingsRow
+          label={msg.settings.general.mobileLan}
+          description={msg.settings.general.mobileLanDesc}
+        >
           <ToggleSwitch
             checked={appSettings.mobileAccess.listenLan}
             onChange={(v) =>
@@ -101,7 +104,10 @@ export function MobileSection() {
           </button>
         </SettingsRow>
 
-        <SettingsRow label={msg.settings.general.mobileRelay}>
+        <SettingsRow
+          label={msg.settings.general.mobileRelay}
+          description={msg.settings.general.mobileRelayDesc}
+        >
           <input
             value={relayUrl}
             onChange={(e) => setRelayUrl(e.target.value)}
@@ -180,13 +186,19 @@ export function MobileSection() {
               <img
                 src={pairing.qrDataUrl}
                 alt={msg.settings.general.mobileScanQr}
+                draggable={false}
                 className="h-36 w-36"
               />
             </div>
             <div className="min-w-0 space-y-2 text-[12px]">
-              <div className="flex items-center gap-1.5 font-semibold">
-                <QrCode className="h-4 w-4" style={{ color: "var(--accent)" }} />
-                <span>{msg.settings.general.mobileScanQr}</span>
+              <div>
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <QrCode className="h-4 w-4" style={{ color: "var(--accent)" }} />
+                  <span>{msg.settings.general.mobileScanQr}</span>
+                </div>
+                <div className="mt-0.5 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                  {msg.settings.general.mobileScanQrDesc}
+                </div>
               </div>
               <div className="font-mono text-[11px]" style={{ color: "var(--text-secondary)" }}>
                 {msg.settings.general.publicKey}: {pairing.offer.daemonPublicKeyB64.slice(0, 20)}...

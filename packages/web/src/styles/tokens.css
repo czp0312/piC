@@ -12,8 +12,14 @@
   --code-font-size: 13px;
 
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
-  --duration-fast: 120ms;
-  --duration-base: 200ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --duration-fast: 140ms;
+  --duration-base: 190ms;
+  --dur-micro: 140ms;
+  --dur-control: 190ms;
+  --dur-overlay: 240ms;
+  --dur-exit: 150ms;
 
   /* Radii tokens for rounded macOS feel */
   --radius-shell: 18px;
@@ -321,4 +327,13 @@
 :root[data-motion="reduced"] *::after {
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

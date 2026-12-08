@@ -28,12 +28,14 @@ export function TwoColumnModelPanel({
   onSelect,
   models,
   specialOptions = [],
+  placement = "bottom",
   className = "",
 }: {
   value: string;
   onSelect: (spec: string, model?: PiModel) => void;
   models: PiModel[];
   specialOptions?: ModelSpecialOption[];
+  placement?: "top" | "bottom";
   className?: string;
 }) {
   const msg = useAppStore((s) => s.messages);
@@ -95,7 +97,9 @@ export function TwoColumnModelPanel({
 
   return (
     <div
-      className={`macos-glass pic-popover-enter flex w-[476px] max-w-[92vw] flex-col overflow-hidden rounded-2xl ${className}`}
+      className={`macos-glass ${
+        placement === "top" ? "pic-popover-up-enter" : "pic-popover-enter"
+      } flex w-[476px] max-w-[92vw] flex-col overflow-hidden rounded-2xl ${className}`}
       style={{
         background: "var(--bg-overlay)",
         border: "1px solid var(--border-2)",

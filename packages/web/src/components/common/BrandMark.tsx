@@ -82,16 +82,20 @@ export function ToggleSwitch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+      className="pic-pressable relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer items-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
       style={{
         backgroundColor: checked ? "var(--accent)" : "var(--border-2)",
         boxShadow: "inset 0 1px 2px rgba(0,0,0,0.08)",
+        transition:
+          "background-color var(--dur-micro, 140ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)), transform var(--dur-micro, 140ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1))",
       }}
     >
       <span
-        className="inline-block h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform"
+        className="inline-block h-[18px] w-[18px] rounded-full bg-white shadow-sm"
         style={{
-          transform: checked ? "translateX(18px)" : "translateX(2px)",
+          transform: checked ? "translate3d(18px, 0, 0)" : "translate3d(2px, 0, 0)",
+          transition:
+            "transform var(--dur-control, 190ms) var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1))",
         }}
       />
     </button>
@@ -179,7 +183,7 @@ export function ToastContainer() {
       {toasts.map((t) => (
         <div
           key={t.id}
-          className="macos-glass pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-2xl px-4 py-2.5 text-[13px]"
+          className="macos-glass pic-toast-enter pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-2xl px-4 py-2.5 text-[13px]"
           style={{
             background: "var(--bg-overlay)",
             border: `1px solid ${

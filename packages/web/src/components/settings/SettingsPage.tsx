@@ -1,4 +1,4 @@
-import { useMemo, useState, type ComponentType } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
   ArrowLeft,
   BarChart3,
@@ -85,6 +85,11 @@ export function SettingsPage() {
   const closeSettings = useAppStore((s) => s.closeSettings);
 
   const [search, setSearch] = useState("");
+  const navContainerRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const hasMeasuredRef = useRef(false);
+  const [activeIndicator, setActiveIndicator] = useState<{ top: number; height: number } | null>(null);
+  const [animateNav, setAnimateNav] = useState(false);
 
   const filteredSections = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -96,6 +101,26 @@ export function SettingsPage() {
         msg.settings.categories[s.category].toLowerCase().includes(q),
     );
   }, [search, msg]);
+
+  useLayoutEffect(() => {
+    const container = navContainerRef.current;
+    const activeBtn = itemRefs.current[activeSection];
+    if (!container || !activeBtn) {
+      setActiveIndicator(null);
+      return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    const btnRect = activeBtn.getBoundingClientRect();
+    setActiveIndicator({
+      top: btnRect.top - containerRect.top,
+      height: btnRect.height,
+    });
+    if (hasMeasuredRef.current) {
+      setAnimateNav(true);
+    } else {
+      hasMeasuredRef.current = true;
+    }
+  }, [activeSection, filteredSections]);
 
   const currentDef = SECTIONS.find((s) => s.id === activeSection) ?? SECTIONS[0]!;
 
@@ -192,47 +217,68 @@ export function SettingsPage() {
             />
           </div>
 
-          {categories.map((cat) => {
-            const catItems = filteredSections.filter((s) => s.category === cat);
-            if (catItems.length === 0) return null;
-            return (
-              <div key={cat} className="mb-3">
-                <div
-                  className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-wide"
-                  style={{ color: "var(--text-tertiary)" }}
-                >
-                  {msg.settings.categories[cat]}
+          <div ref={navContainerRef} className="relative">
+            {activeIndicator && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute right-0 left-0 rounded-[10px]"
+                style={{
+                  top: 0,
+                  height: activeIndicator.height,
+                  transform: `translate3d(0, ${activeIndicator.top}px, 0)`,
+                  transitionProperty: animateNav ? "transform, opacity" : "none",
+                  transitionDuration: "var(--dur-control, 190ms)",
+                  transitionTimingFunction: "var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1))",
+                  background: "var(--accent-tint)",
+                }}
+              />
+            )}
+            {categories.map((cat) => {
+              const catItems = filteredSections.filter((s) => s.category === cat);
+              if (catItems.length === 0) return null;
+              return (
+                <div key={cat} className="relative z-10 mb-3">
+                  <div
+                    className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-wide"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    {msg.settings.categories[cat]}
+                  </div>
+                  <div className="space-y-0.5">
+                    {catItems.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeSection === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          ref={(el) => {
+                            itemRefs.current[item.id] = el;
+                          }}
+                          type="button"
+                          onClick={() => openSettings(item.id)}
+                          className="pic-pressable flex h-8 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] hover:bg-[var(--hover-bg)]"
+                          style={{
+                            color: active ? "var(--accent)" : "var(--text-secondary)",
+                            fontWeight: active ? 600 : 400,
+                          }}
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{msg.settings.sections[item.id]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="space-y-0.5">
-                  {catItems.map((item) => {
-                    const Icon = item.icon;
-                    const active = activeSection === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => openSettings(item.id)}
-                        className="flex h-8 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] transition-colors hover:bg-[var(--hover-bg)]"
-                        style={{
-                          background: active ? "var(--accent-tint)" : undefined,
-                          color: active ? "var(--accent)" : "var(--text-secondary)",
-                          fontWeight: active ? 600 : 400,
-                        }}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{msg.settings.sections[item.id]}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </nav>
 
         {/* Right Section Content */}
-        <main className="flex-1 overflow-y-auto p-6">
-          <div className="mx-auto max-w-4xl">{renderBody()}</div>
+        <main className="pic-scroll-stable flex-1 overflow-y-auto p-6">
+          <div key={activeSection} className="pic-view-enter mx-auto max-w-4xl">
+            {renderBody()}
+          </div>
         </main>
       </div>
     </div>

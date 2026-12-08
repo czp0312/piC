@@ -32,6 +32,57 @@ body,
   -webkit-app-region: no-drag;
 }
 
+aside,
+nav,
+header,
+button,
+[role="tablist"],
+[role="tab"],
+.macos-drag,
+.pic-chrome {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea,
+pre,
+code,
+.claude-prose,
+.select-text {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+img,
+svg {
+  -webkit-user-drag: none;
+}
+
+button,
+a,
+[role="button"],
+[role="switch"],
+[role="tab"] {
+  outline: none;
+}
+
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[role="switch"]:focus-visible,
+[role="tab"]:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
 .macos-glass {
   backdrop-filter: blur(22px) saturate(1.45);
   -webkit-backdrop-filter: blur(22px) saturate(1.45);
@@ -44,22 +95,33 @@ body,
   box-shadow: var(--shadow-window);
 }
 
-.macos-pill-btn {
-  border-radius: 9999px;
+.macos-pill-btn,
+.pic-pressable {
   transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard),
-    transform var(--duration-fast) var(--ease-standard),
-    box-shadow var(--duration-fast) var(--ease-standard);
+    background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out),
+    opacity var(--dur-micro) var(--ease-out),
+    transform var(--dur-micro) var(--ease-out),
+    box-shadow var(--dur-micro) var(--ease-out);
 }
 
-.macos-pill-btn:active:not(:disabled) {
-  transform: scale(0.985);
+.macos-pill-btn {
+  border-radius: 9999px;
+}
+
+.macos-pill-btn:active:not(:disabled),
+.pic-pressable:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.pic-scroll-stable {
+  scrollbar-gutter: stable;
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -67,8 +129,14 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
+  background: transparent;
   border-radius: 9999px;
+}
+
+*:hover > ::-webkit-scrollbar-thumb,
+*:hover::-webkit-scrollbar-thumb,
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb);
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -326,39 +394,137 @@ body,
 @keyframes pic-popover-in {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(-5px) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
+  }
+}
+
+@keyframes pic-popover-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pic-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pic-drawer-right-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pic-view-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pic-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
 .pic-backdrop-enter {
-  animation: pic-backdrop-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: pic-backdrop-in 200ms var(--ease-out) forwards;
 }
 
 .pic-backdrop-exit {
-  animation: pic-backdrop-out 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: pic-backdrop-out var(--dur-exit) var(--ease-exit) forwards;
 }
 
 .pic-spotlight-enter {
-  animation: pic-spotlight-in 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: pic-spotlight-in var(--dur-overlay) var(--ease-out) forwards;
 }
 
 .pic-spotlight-exit {
-  animation: pic-spotlight-out 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: pic-spotlight-out var(--dur-exit) var(--ease-exit) forwards;
 }
 
 .pic-popover-enter {
-  animation: pic-popover-in 150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform-origin: top center;
+  animation: pic-popover-in 180ms var(--ease-out) forwards;
+}
+
+.pic-popover-up-enter {
+  transform-origin: bottom center;
+  animation: pic-popover-up-in 180ms var(--ease-out) forwards;
+}
+
+.pic-modal-enter {
+  animation: pic-modal-in var(--dur-overlay) var(--ease-out) forwards;
+}
+
+.pic-drawer-right-enter {
+  animation: pic-drawer-right-in var(--dur-overlay) var(--ease-out) forwards;
+}
+
+.pic-view-enter {
+  animation: pic-view-in 220ms var(--ease-out) forwards;
+}
+
+.pic-toast-enter {
+  animation: pic-toast-in 220ms var(--ease-out) forwards;
 }
 
 :root[data-motion="reduced"] .pic-backdrop-enter,
 :root[data-motion="reduced"] .pic-backdrop-exit,
 :root[data-motion="reduced"] .pic-spotlight-enter,
 :root[data-motion="reduced"] .pic-spotlight-exit,
-:root[data-motion="reduced"] .pic-popover-enter {
+:root[data-motion="reduced"] .pic-popover-enter,
+:root[data-motion="reduced"] .pic-popover-up-enter,
+:root[data-motion="reduced"] .pic-modal-enter,
+:root[data-motion="reduced"] .pic-drawer-right-enter,
+:root[data-motion="reduced"] .pic-view-enter,
+:root[data-motion="reduced"] .pic-toast-enter {
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pic-backdrop-enter,
+  .pic-backdrop-exit,
+  .pic-spotlight-enter,
+  .pic-spotlight-exit,
+  .pic-popover-enter,
+  .pic-popover-up-enter,
+  .pic-modal-enter,
+  .pic-drawer-right-enter,
+  .pic-view-enter,
+  .pic-toast-enter {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

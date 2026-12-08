@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type { PicClient, ConnectionState } from "@pic/client";
 import {
+  DEFAULT_MCP_MARKET_SOURCES,
+  DEFAULT_SKILL_MARKET_SOURCES,
   getSupportedThinkingLevels,
   type AppSettings,
   type ChatMessage,
@@ -95,6 +97,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   themeMode: "system",
   themeId: "claude",
   customThemes: [],
+  uiFontFamily: "system",
+  codeFontFamily: "system",
   fontScale: 1,
   codeFontSize: 13,
   showLineNumbers: true,
@@ -110,6 +114,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   closeToTray: false,
   notificationsEnabled: true,
   memoryEnabled: true,
+  skillMarketSources: DEFAULT_SKILL_MARKET_SOURCES,
+  mcpMarketSources: DEFAULT_MCP_MARKET_SOURCES,
   modelRoles: {
     titleModel: "",
     imageGenModel: "",

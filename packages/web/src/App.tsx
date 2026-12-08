@@ -252,14 +252,16 @@ export function App() {
             />
           )}
         </div>
-        {viewMode === "settings" ? (
-          <SettingsPage />
-        ) : (
-          <div className="flex min-w-0 flex-1 gap-1.5 overflow-hidden">
-            <ChatWorkbench />
-            <SidePane />
-          </div>
-        )}
+        <div key={viewMode} className="pic-view-enter flex min-w-0 flex-1 overflow-hidden">
+          {viewMode === "settings" ? (
+            <SettingsPage />
+          ) : (
+            <div className="flex min-w-0 flex-1 gap-1.5 overflow-hidden">
+              <ChatWorkbench />
+              <SidePane />
+            </div>
+          )}
+        </div>
       </div>
 
       <CommandPalette />

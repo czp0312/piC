@@ -118,6 +118,15 @@ export function AddProjectModal() {
     return () => window.removeEventListener("mousedown", onDown);
   }, [deviceMenuOpen]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, setOpen]);
+
   if (!open) return null;
 
   const selectedDevice = remoteDevices.find((d) => d.id === selectedDeviceId);
@@ -347,12 +356,12 @@ export function AddProjectModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-[3px]"
+      className="pic-backdrop-enter fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-[3px]"
       style={{ background: "var(--scrim)" }}
       onClick={() => setOpen(false)}
     >
       <div
-        className="macos-glass flex w-full max-w-[500px] flex-col overflow-hidden rounded-[20px]"
+        className="macos-glass pic-modal-enter flex w-full max-w-[500px] flex-col overflow-hidden rounded-[20px]"
         style={{
           background: "var(--bg-overlay)",
           border: "1px solid var(--border-2)",
@@ -498,7 +507,7 @@ export function AddProjectModal() {
 
                 {deviceMenuOpen && (
                   <div
-                    className="macos-glass absolute right-0 left-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-[16px] p-1.5"
+                    className="macos-glass pic-popover-enter absolute right-0 left-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-[16px] p-1.5"
                     style={{
                       background: "var(--bg-overlay)",
                       border: "1px solid var(--border-2)",

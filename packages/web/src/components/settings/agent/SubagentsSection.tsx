@@ -4,6 +4,7 @@ import type { SubagentProfile, ThinkingLevel } from "@pic/protocol";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
 import { findModelDisplay, ModelSelector } from "../../common/ModelSelector.js";
+import { SegmentedControl } from "../../common/SegmentedControl.js";
 import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 const TOOL_CHOICES = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
@@ -90,32 +91,17 @@ export function SubagentsSection() {
         title={msg.settings.sections.subagents}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="inline-flex rounded-full p-0.5 text-[11.5px]"
-              style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-1)" }}
-            >
-              {(
-                [
-                  { id: "all", label: msg.settings.plugins.catAll },
-                  { id: "user", label: msg.common.userScope },
-                  { id: "project", label: msg.common.projectScope },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setScopeFilter(tab.id)}
-                  className="rounded-full px-2.5 py-1 font-medium transition-all"
-                  style={{
-                    background: scopeFilter === tab.id ? "var(--bg-surface-1)" : "transparent",
-                    color: scopeFilter === tab.id ? "var(--text-primary)" : "var(--text-secondary)",
-                    boxShadow: scopeFilter === tab.id ? "0 1px 2px rgba(0,0,0,0.06)" : undefined,
-                  }}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl<"all" | "user" | "project">
+              value={scopeFilter}
+              onChange={setScopeFilter}
+              rounded="full"
+              size="xs"
+              options={[
+                { value: "all", label: msg.settings.plugins.catAll },
+                { value: "user", label: msg.common.userScope },
+                { value: "project", label: msg.common.projectScope },
+              ]}
+            />
             <button
               type="button"
               onClick={startNew}
@@ -204,7 +190,7 @@ export function SubagentsSection() {
 
         {editing && (
           <div
-            className="mt-4 space-y-3 rounded-2xl p-4"
+            className="pic-popover-enter mt-4 space-y-3 rounded-2xl p-4"
             style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-2)" }}
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -229,30 +215,20 @@ export function SubagentsSection() {
                 <label className="mb-1 block text-[11.5px] font-medium" style={{ color: "var(--text-secondary)" }}>
                   {msg.settings.subagents.scope}
                 </label>
-                <div
-                  className="grid grid-cols-2 gap-1 rounded-full p-0.5 text-[12px]"
-                  style={{ background: "var(--bg-input)", border: "1px solid var(--border-2)" }}
-                >
-                  {(["user", "project"] as const).map((sc) => {
-                    const disabled = sc === "project" && !localProjectDir;
-                    return (
-                      <button
-                        key={sc}
-                        type="button"
-                        disabled={disabled}
-                        title={disabled ? msg.sidepane.noWorkspace : undefined}
-                        onClick={() => setEditing({ ...editing, scope: sc })}
-                        className="rounded-full py-1.5 font-medium transition-all disabled:opacity-40"
-                        style={{
-                          background: editing.scope === sc ? "var(--accent-tint)" : "transparent",
-                          color: editing.scope === sc ? "var(--accent)" : "var(--text-secondary)",
-                        }}
-                      >
-                        {sc === "user" ? msg.common.userScope : msg.common.projectScope}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SegmentedControl<"user" | "project">
+                  value={editing.scope}
+                  onChange={(sc) => setEditing({ ...editing, scope: sc })}
+                  rounded="full"
+                  options={[
+                    { value: "user", label: msg.common.userScope },
+                    {
+                      value: "project",
+                      label: msg.common.projectScope,
+                      disabled: !localProjectDir,
+                      title: !localProjectDir ? msg.sidepane.noWorkspace : undefined,
+                    },
+                  ]}
+                />
               </div>
 
               <div>

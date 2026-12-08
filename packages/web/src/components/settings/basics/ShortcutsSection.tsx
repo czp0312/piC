@@ -63,8 +63,17 @@ export function ShortcutsSection() {
     void saveShortcuts(next);
   }
 
+  const labelFor = (commandId: string) => {
+    const map = msg.settings.shortcuts.labels as Record<string, string>;
+    return map[commandId] ?? commandId;
+  };
+
+  const scopeFor = (scope: ShortcutBinding["scope"]) =>
+    msg.settings.shortcuts.scopes[scope] ?? scope;
+
   const filtered = shortcuts.filter(
     (s) =>
+      labelFor(s.commandId).toLowerCase().includes(search.toLowerCase()) ||
       s.commandId.toLowerCase().includes(search.toLowerCase()) ||
       s.keys.toLowerCase().includes(search.toLowerCase()),
   );
@@ -109,9 +118,9 @@ export function ShortcutsSection() {
                 style={{ background: "var(--bg-surface-2)" }}
               >
                 <div>
-                  <div className="font-medium">{item.commandId}</div>
+                  <div className="font-medium">{labelFor(item.commandId)}</div>
                   <div className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                    {item.scope}
+                    {scopeFor(item.scope)}
                   </div>
                 </div>
 
@@ -153,7 +162,10 @@ export function ShortcutsSection() {
         </div>
       </SettingsCard>
 
-      <SettingsCard title={msg.settings.shortcuts.cliKeybindings}>
+      <SettingsCard
+        title={msg.settings.shortcuts.cliKeybindings}
+        description={msg.settings.shortcuts.cliKeybindingsDesc}
+      >
         <textarea
           rows={6}
           value={piKeybindingsText}

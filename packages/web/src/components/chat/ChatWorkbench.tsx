@@ -617,7 +617,7 @@ export function ChatWorkbench() {
         </div>
       ) : (
         <>
-          <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 pt-6 pb-10">
+          <div ref={scrollRef} className="pic-scroll-stable flex-1 overflow-y-auto px-4 pt-6 pb-10">
             <div className="mx-auto flex max-w-3xl flex-col gap-6">
               {visibleMessages.map((m) => {
                 if (m.role === "user") {
@@ -644,7 +644,7 @@ export function ChatWorkbench() {
                         color: "var(--text-secondary)",
                       }}
                     >
-                      <strong className="mr-1.5">Compacted Context:</strong>
+                      <strong className="mr-1.5">{msg.chat.compactedContext}</strong>
                       {m.summary || extractText(m.content)}
                     </div>
                   );

@@ -223,7 +223,11 @@ export function GeneralSection() {
               { value: "auto", label: msg.settings.general.transportAuto },
               { value: "sse", label: msg.settings.general.transportSse },
               { value: "websocket", label: msg.settings.general.transportWs },
-              { value: "websocket-cached", label: msg.settings.general.transportWsCached },
+              {
+                value: "websocket-cached",
+                label: msg.settings.general.transportWsCached,
+                description: msg.settings.general.transportWsCachedDesc,
+              },
             ]}
           />
         </SettingsRow>

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Check, Download, EyeOff, Plus, Trash2, Upload, X } from "lucide-react";
 import type { ContextIndicatorStyle, ThemeMode, ThemeScheme } from "@pic/protocol";
-import { BUILTIN_THEMES } from "../../../lib/themes.js";
+import { BUILTIN_THEMES, CODE_FONT_PRESETS, UI_FONT_PRESETS } from "../../../lib/themes.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { ContextMeterGraphic } from "../../chat/ContextMeter.js";
 import { SettingsCard, SettingsRow, ToggleSwitch } from "../../common/BrandMark.js";
+import { SegmentedControl } from "../../common/SegmentedControl.js";
 import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 function ThemeEditorModal({
@@ -45,12 +46,12 @@ function ThemeEditorModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="pic-backdrop-enter fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background: "var(--scrim)" }}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl overflow-hidden rounded-2xl"
+        className="pic-modal-enter w-full max-w-2xl overflow-hidden rounded-2xl"
         style={{
           background: "var(--bg-overlay)",
           border: "1px solid var(--border-2)",
@@ -195,6 +196,54 @@ export function AppearanceSection() {
   const [editingTheme, setEditingTheme] = useState<ThemeScheme | undefined>(undefined);
 
   const allThemes = [...BUILTIN_THEMES, ...appSettings.customThemes];
+  const isCustomUiFont =
+    Boolean(appSettings.uiFontFamily) &&
+    appSettings.uiFontFamily !== "system" &&
+    !UI_FONT_PRESETS.some((p) => p.id === appSettings.uiFontFamily);
+  const isCustomCodeFont =
+    Boolean(appSettings.codeFontFamily) &&
+    appSettings.codeFontFamily !== "system" &&
+    !CODE_FONT_PRESETS.some((p) => p.id === appSettings.codeFontFamily);
+
+  const uiPresetLabel = (id: string): string => {
+    const p = msg.settings.appearance.fontPresets;
+    switch (id) {
+      case "inter":
+        return p.inter;
+      case "pingfang":
+        return p.pingfang;
+      case "noto-sans-sc":
+        return p.notoSansSc;
+      case "microsoft-yahei":
+        return p.microsoftYahei;
+      case "harmony-sans":
+        return p.harmonySans;
+      case "serif-prose":
+        return p.serifProse;
+      default:
+        return p.system;
+    }
+  };
+
+  const codePresetLabel = (id: string): string => {
+    const p = msg.settings.appearance.fontPresets;
+    switch (id) {
+      case "jetbrains-mono":
+        return p.jetbrainsMono;
+      case "fira-code":
+        return p.firaCode;
+      case "cascadia-code":
+        return p.cascadiaCode;
+      case "maple-mono":
+        return p.mapleMono;
+      case "sf-mono":
+        return p.sfMono;
+      case "consolas":
+        return p.consolas;
+      default:
+        return p.system;
+    }
+  };
 
   function handleImportTheme() {
     const json = window.prompt(msg.settings.appearance.importPrompt);
@@ -222,35 +271,15 @@ export function AppearanceSection() {
     <div className="space-y-4">
       <SettingsCard title={msg.settings.sections.appearance}>
         <SettingsRow label={msg.settings.appearance.mode}>
-          <div
-            className="inline-flex rounded-lg p-0.5 text-[12px]"
-            style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
-          >
-            {(
-              [
-                { id: "system", label: msg.settings.appearance.modeSystem },
-                { id: "light", label: msg.settings.appearance.modeLight },
-                { id: "dark", label: msg.settings.appearance.modeDark },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => void updateAppSettings({ themeMode: opt.id as ThemeMode })}
-                className="rounded-md px-3 py-1 font-medium"
-                style={{
-                  background:
-                    appSettings.themeMode === opt.id ? "var(--bg-overlay)" : "transparent",
-                  color:
-                    appSettings.themeMode === opt.id
-                      ? "var(--text-primary)"
-                      : "var(--text-secondary)",
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl<ThemeMode>
+            value={appSettings.themeMode}
+            onChange={(mode) => void updateAppSettings({ themeMode: mode })}
+            options={[
+              { value: "system", label: msg.settings.appearance.modeSystem },
+              { value: "light", label: msg.settings.appearance.modeLight },
+              { value: "dark", label: msg.settings.appearance.modeDark },
+            ]}
+          />
         </SettingsRow>
 
         <SettingsRow label={msg.settings.appearance.homeLayout}>
@@ -278,6 +307,98 @@ export function AppearanceSection() {
             ]}
           />
         </SettingsRow>
+
+        <SettingsRow
+          label={msg.settings.appearance.uiFont}
+          description={msg.settings.appearance.uiFontDesc}
+        >
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {isCustomUiFont && (
+              <input
+                value={appSettings.uiFontFamily === "__custom__" ? "" : appSettings.uiFontFamily}
+                onChange={(e) =>
+                  void updateAppSettings({ uiFontFamily: e.target.value || "__custom__" })
+                }
+                placeholder={msg.settings.appearance.fontCustomPlaceholder}
+                className="w-48 rounded-xl px-2.5 py-1.5 text-[12px] outline-none"
+                style={{
+                  background: "var(--bg-input)",
+                  border: "1px solid var(--border-2)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            )}
+            <SelectDropdown<string>
+              value={isCustomUiFont ? "__custom__" : (appSettings.uiFontFamily || "system")}
+              onChange={(v) =>
+                void updateAppSettings({ uiFontFamily: v === "__custom__" ? "__custom__" : v })
+              }
+              align="right"
+              className="w-48"
+              options={[
+                ...UI_FONT_PRESETS.map((p) => ({ value: p.id, label: uiPresetLabel(p.id) })),
+                { value: "__custom__", label: msg.settings.appearance.fontCustom },
+              ]}
+            />
+          </div>
+        </SettingsRow>
+
+        <SettingsRow
+          label={msg.settings.appearance.codeFont}
+          description={msg.settings.appearance.codeFontDesc}
+        >
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {isCustomCodeFont && (
+              <input
+                value={appSettings.codeFontFamily === "__custom__" ? "" : appSettings.codeFontFamily}
+                onChange={(e) =>
+                  void updateAppSettings({ codeFontFamily: e.target.value || "__custom__" })
+                }
+                placeholder={msg.settings.appearance.fontCustomPlaceholder}
+                className="w-48 rounded-xl px-2.5 py-1.5 font-mono text-[12px] outline-none"
+                style={{
+                  background: "var(--bg-input)",
+                  border: "1px solid var(--border-2)",
+                  color: "var(--text-primary)",
+                }}
+              />
+            )}
+            <SelectDropdown<string>
+              value={isCustomCodeFont ? "__custom__" : (appSettings.codeFontFamily || "system")}
+              onChange={(v) =>
+                void updateAppSettings({ codeFontFamily: v === "__custom__" ? "__custom__" : v })
+              }
+              align="right"
+              className="w-48"
+              options={[
+                ...CODE_FONT_PRESETS.map((p) => ({ value: p.id, label: codePresetLabel(p.id) })),
+                { value: "__custom__", label: msg.settings.appearance.fontCustom },
+              ]}
+            />
+          </div>
+        </SettingsRow>
+
+        <div
+          className="my-1.5 rounded-xl px-3.5 py-2.5 text-[12px]"
+          style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
+        >
+          <div className="mb-1 text-[10.5px] font-medium" style={{ color: "var(--text-tertiary)" }}>
+            {msg.settings.appearance.fontPreview}
+          </div>
+          <div style={{ fontFamily: "var(--font-sans)", color: "var(--text-primary)" }}>
+            {msg.settings.appearance.fontPreviewUi}
+          </div>
+          <div
+            className="mt-1 truncate"
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: "var(--code-font-size)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            {msg.settings.appearance.fontPreviewCode}
+          </div>
+        </div>
 
         <SettingsRow label={`${msg.settings.appearance.fontScale} (${Math.round(appSettings.fontScale * 100)}%)`}>
           <input
@@ -316,36 +437,14 @@ export function AppearanceSection() {
         </SettingsRow>
 
         <SettingsRow label={msg.settings.appearance.contextMode}>
-          <div
-            className="inline-flex rounded-lg p-0.5 text-[12px]"
-            style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)" }}
-          >
-            {(
-              [
-                { id: "remaining", label: msg.settings.appearance.contextModeRemaining },
-                { id: "used", label: msg.settings.appearance.contextModeUsed },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => void updateAppSettings({ contextIndicatorMode: opt.id })}
-                className="rounded-md px-3 py-1 font-medium"
-                style={{
-                  background:
-                    (appSettings.contextIndicatorMode ?? "remaining") === opt.id
-                      ? "var(--bg-overlay)"
-                      : "transparent",
-                  color:
-                    (appSettings.contextIndicatorMode ?? "remaining") === opt.id
-                      ? "var(--text-primary)"
-                      : "var(--text-secondary)",
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl<"remaining" | "used">
+            value={appSettings.contextIndicatorMode ?? "remaining"}
+            onChange={(mode) => void updateAppSettings({ contextIndicatorMode: mode })}
+            options={[
+              { value: "remaining", label: msg.settings.appearance.contextModeRemaining },
+              { value: "used", label: msg.settings.appearance.contextModeUsed },
+            ]}
+          />
         </SettingsRow>
 
         <div className="pt-3" style={{ borderTop: "0.5px solid var(--divider)" }}>

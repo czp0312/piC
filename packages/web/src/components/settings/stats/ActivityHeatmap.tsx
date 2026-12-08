@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { UsageStatsReport } from "@pic/protocol";
+import { formatCompactNumber } from "../../../lib/format.js";
+import { SegmentedControl } from "../../common/SegmentedControl.js";
 
 export type HeatmapMetric = "tokens" | "messages" | "cost" | "toolCalls";
 
@@ -16,6 +18,9 @@ export interface HeatmapLabels {
   longestStreak: string;
   busiestDay: string;
   noActivity: string;
+  unitTokens: string;
+  unitTools: string;
+  unitMessages: string;
 }
 
 interface DayCell {
@@ -236,9 +241,9 @@ export function ActivityHeatmap({
 
   const formatMetric = (cell: DayCell): string => {
     const parts = [
-      `${cell.tokens.toLocaleString()} tok`,
-      `${cell.toolCalls.toLocaleString()} tools`,
-      `${cell.messages.toLocaleString()} msgs`,
+      `${formatCompactNumber(cell.tokens)} ${labels.unitTokens}`,
+      `${cell.toolCalls.toLocaleString()} ${labels.unitTools}`,
+      `${cell.messages.toLocaleString()} ${labels.unitMessages}`,
     ];
     if (cell.cost > 0) parts.push(`$${cell.cost.toFixed(3)}`);
     return parts.join(" · ");
@@ -264,26 +269,13 @@ export function ActivityHeatmap({
           </p>
         </div>
 
-        <div
-          className="inline-flex rounded-full p-0.5 text-[11.5px]"
-          style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-1)" }}
-        >
-          {metricOptions.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setMetric(opt.id)}
-              className="rounded-full px-3 py-1 font-medium transition-all"
-              style={{
-                background: metric === opt.id ? "var(--bg-surface-1)" : "transparent",
-                color: metric === opt.id ? "var(--text-primary)" : "var(--text-secondary)",
-                boxShadow: metric === opt.id ? "0 1px 2px rgba(0,0,0,0.06)" : undefined,
-              }}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl<HeatmapMetric>
+          value={metric}
+          onChange={setMetric}
+          rounded="full"
+          size="xs"
+          options={metricOptions.map((opt) => ({ value: opt.id, label: opt.label }))}
+        />
       </div>
 
       {/* Horizontal Scroll 53-Week Grid */}

@@ -12,8 +12,11 @@ import {
   YAxis,
 } from "recharts";
 import type { UsageStatsReport } from "@pic/protocol";
+import { formatMsg } from "../../../i18n/index.js";
+import { formatCompactNumber, formatExactWithCompact } from "../../../lib/format.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
+import { SegmentedControl } from "../../common/SegmentedControl.js";
 import { ActivityHeatmap } from "./ActivityHeatmap.js";
 
 export function TokenStatsSection() {
@@ -42,33 +45,17 @@ export function TokenStatsSection() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          className="inline-flex rounded-full p-0.5 text-[12px]"
-          style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-1)" }}
-        >
-          {(
-            [
-              { id: "7d", label: msg.settings.stats.range7d },
-              { id: "30d", label: msg.settings.stats.range30d },
-              { id: "90d", label: msg.settings.stats.range90d },
-              { id: "all", label: msg.settings.stats.rangeAll },
-            ] as const
-          ).map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              onClick={() => setRange(r.id)}
-              className="rounded-full px-3.5 py-1 font-medium transition-all"
-              style={{
-                background: range === r.id ? "var(--bg-surface-1)" : "transparent",
-                color: range === r.id ? "var(--text-primary)" : "var(--text-secondary)",
-                boxShadow: range === r.id ? "0 1px 2px rgba(0,0,0,0.06)" : undefined,
-              }}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl<"7d" | "30d" | "90d" | "all">
+          value={range}
+          onChange={setRange}
+          rounded="full"
+          options={[
+            { value: "7d", label: msg.settings.stats.range7d },
+            { value: "30d", label: msg.settings.stats.range30d },
+            { value: "90d", label: msg.settings.stats.range90d },
+            { value: "all", label: msg.settings.stats.rangeAll },
+          ]}
+        />
 
         <button
           type="button"
@@ -86,26 +73,35 @@ export function TokenStatsSection() {
         {[
           {
             label: msg.settings.stats.totalTokens,
-            value: (report?.summary.totalTokens ?? 0).toLocaleString(),
-            sub: `In ${(report?.summary.inputTokens ?? 0).toLocaleString()} / Out ${(report?.summary.outputTokens ?? 0).toLocaleString()}`,
+            value: formatCompactNumber(report?.summary.totalTokens ?? 0),
+            sub: formatMsg(msg.settings.stats.inOutLabel, {
+              input: formatCompactNumber(report?.summary.inputTokens ?? 0),
+              output: formatCompactNumber(report?.summary.outputTokens ?? 0),
+            }),
             dot: "var(--pi-coral)",
           },
           {
             label: msg.settings.stats.cacheHitRate,
             value: `${((report?.summary.cacheHitRate ?? 0) * 100).toFixed(1)}%`,
-            sub: `${(report?.summary.cacheReadTokens ?? 0).toLocaleString()} cached`,
+            sub: formatMsg(msg.settings.stats.cachedLabel, {
+              count: formatCompactNumber(report?.summary.cacheReadTokens ?? 0),
+            }),
             dot: "var(--pi-blue)",
           },
           {
             label: msg.settings.stats.totalCost,
             value: `$${(report?.summary.totalCostUsd ?? 0).toFixed(3)}`,
-            sub: `${report?.summary.activeDays ?? 0} active days`,
+            sub: formatMsg(msg.settings.stats.activeDaysLabel, {
+              count: report?.summary.activeDays ?? 0,
+            }),
             dot: "var(--pi-gold)",
           },
           {
             label: msg.settings.stats.activeSessionsCount,
             value: (report?.summary.totalSessions ?? 0).toLocaleString(),
-            sub: `${(report?.summary.totalMessages ?? 0).toLocaleString()} msgs`,
+            sub: formatMsg(msg.settings.stats.messagesLabel, {
+              count: (report?.summary.totalMessages ?? 0).toLocaleString(),
+            }),
             dot: "var(--status-online)",
           },
         ].map((kpi) => (
@@ -125,7 +121,7 @@ export function TokenStatsSection() {
             <div className="mt-1.5 font-mono text-[20px] font-semibold tabular-nums">
               {kpi.value}
             </div>
-            <div className="mt-0.5 text-[11px]" style={{ color: "var(--text-secondary)" }}>
+            <div className="mt-0.5 text-[11px] tabular-nums" style={{ color: "var(--text-secondary)" }}>
               {kpi.sub}
             </div>
           </div>
@@ -152,6 +148,9 @@ export function TokenStatsSection() {
           longestStreak: msg.settings.stats.longestStreak,
           busiestDay: msg.settings.stats.busiestDay,
           noActivity: msg.settings.stats.noActivityDay,
+          unitTokens: msg.settings.stats.unitTokens,
+          unitTools: msg.settings.stats.unitTools,
+          unitMessages: msg.settings.stats.unitMessages,
         }}
       />
 
@@ -162,8 +161,13 @@ export function TokenStatsSection() {
             <AreaChart data={report?.dailyTrend ?? []}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--divider)" />
               <XAxis dataKey="date" tick={{ fontSize: 11, fill: "var(--text-tertiary)" }} />
-              <YAxis tick={{ fontSize: 11, fill: "var(--text-tertiary)" }} />
+              <YAxis
+                width={54}
+                tickFormatter={(v) => formatCompactNumber(Number(v ?? 0))}
+                tick={{ fontSize: 11, fill: "var(--text-tertiary)" }}
+              />
               <Tooltip
+                formatter={(val) => formatExactWithCompact(Number(val ?? 0))}
                 contentStyle={{
                   background: "var(--bg-overlay)",
                   border: "1px solid var(--border-2)",
@@ -192,8 +196,13 @@ export function TokenStatsSection() {
               <BarChart data={(report?.modelBreakdown ?? []).slice(0, 8)}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--divider)" />
                 <XAxis dataKey="model" tick={{ fontSize: 10, fill: "var(--text-tertiary)" }} />
-                <YAxis tick={{ fontSize: 10, fill: "var(--text-tertiary)" }} />
+                <YAxis
+                  width={54}
+                  tickFormatter={(v) => formatCompactNumber(Number(v ?? 0))}
+                  tick={{ fontSize: 10, fill: "var(--text-tertiary)" }}
+                />
                 <Tooltip
+                  formatter={(val) => formatExactWithCompact(Number(val ?? 0))}
                   contentStyle={{
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-2)",
@@ -217,7 +226,7 @@ export function TokenStatsSection() {
                   {m.provider}/{m.model}
                 </span>
                 <span className="shrink-0 font-mono tabular-nums" style={{ color: "var(--text-secondary)" }}>
-                  {m.tokens.toLocaleString()} · ${m.cost.toFixed(4)}
+                  {formatCompactNumber(m.tokens)} · ${m.cost.toFixed(4)}
                 </span>
               </div>
             ))}

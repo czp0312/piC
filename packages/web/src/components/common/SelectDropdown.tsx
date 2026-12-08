@@ -9,6 +9,7 @@ export interface SelectOption<T extends string = string> {
 }
 
 interface MenuCoords {
+  placement: "top" | "bottom";
   top?: number;
   bottom?: number;
   left: number;
@@ -69,12 +70,14 @@ export function SelectDropdown<T extends string = string>({
     setCoords(
       openUpward
         ? {
+            placement: "top",
             bottom: window.innerHeight - rect.top + 6,
             left,
             minWidth,
             maxWidth,
           }
         : {
+            placement: "bottom",
             top: rect.bottom + 6,
             left,
             minWidth,
@@ -160,7 +163,7 @@ export function SelectDropdown<T extends string = string>({
         onClick={() => {
           if (!disabled) setOpen((v) => !v);
         }}
-        className={`inline-flex items-center justify-between gap-2 rounded-xl text-left outline-none transition-colors hover:bg-[var(--hover-bg)] disabled:cursor-not-allowed disabled:opacity-50 ${sizeClasses} ${className}`}
+        className={`pic-pressable inline-flex items-center justify-between gap-2 rounded-xl text-left outline-none hover:bg-[var(--hover-bg)] disabled:cursor-not-allowed disabled:opacity-50 ${sizeClasses} ${className}`}
         style={{
           background: "var(--bg-input)",
           border: `1px solid ${open ? "var(--focus-rim)" : "var(--border-2)"}`,
@@ -184,7 +187,9 @@ export function SelectDropdown<T extends string = string>({
           <div
             ref={menuRef}
             role="listbox"
-            className={`macos-glass pic-popover-enter fixed z-[70] max-h-72 overflow-y-auto rounded-2xl p-1.5 ${menuWidthClass}`}
+            className={`macos-glass ${
+              coords.placement === "top" ? "pic-popover-up-enter" : "pic-popover-enter"
+            } fixed z-[70] max-h-72 overflow-y-auto rounded-[14px] p-1.5 ${menuWidthClass}`}
             style={{
               top: coords.top,
               bottom: coords.bottom,
@@ -210,7 +215,7 @@ export function SelectDropdown<T extends string = string>({
                     onChange(opt.value);
                     setOpen(false);
                   }}
-                  className="flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-[12.5px] transition-colors"
+                  className="flex w-full items-center justify-between gap-2.5 rounded-[8px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors"
                   style={{
                     background: selected
                       ? "var(--accent-tint)"

@@ -12,6 +12,7 @@ import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, SettingsRow } from "../../common/BrandMark.js";
 import { ModelSelector } from "../../common/ModelSelector.js";
+import { SegmentedControl } from "../../common/SegmentedControl.js";
 import { SelectDropdown } from "../../common/SelectDropdown.js";
 
 export function ModelsSection() {
@@ -273,7 +274,7 @@ export function ModelsSection() {
                   onChange={(e) =>
                     void updatePiSettings({ defaultProvider: e.target.value || undefined })
                   }
-                  placeholder="e.g. magpie"
+                  placeholder={msg.settings.models.manualProviderPlaceholder}
                   className="w-full rounded-xl px-3 py-1.5 font-mono text-[12px] outline-none"
                   style={{
                     background: "var(--bg-input)",
@@ -291,7 +292,7 @@ export function ModelsSection() {
                   onChange={(e) =>
                     void updatePiSettings({ defaultModel: e.target.value || undefined })
                   }
-                  placeholder="e.g. group/ds-flash"
+                  placeholder={msg.settings.models.manualModelPlaceholder}
                   className="w-full rounded-xl px-3 py-1.5 font-mono text-[12px] outline-none"
                   style={{
                     background: "var(--bg-input)",
@@ -344,31 +345,15 @@ export function ModelsSection() {
 
         {roles.imageGenModel !== "off" && (
           <SettingsRow label={msg.settings.models.imageGenTimeout}>
-            <div
-              className="inline-flex rounded-full p-0.5 text-[12px]"
-              style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-1)" }}
-            >
-              {[5, 10, 15, 30, 60].map((min) => (
-                <button
-                  key={min}
-                  type="button"
-                  onClick={() => updateRole({ imageGenTimeoutMin: min })}
-                  className="rounded-full px-3 py-1 font-medium transition-all"
-                  style={{
-                    background:
-                      roles.imageGenTimeoutMin === min ? "var(--bg-surface-1)" : "transparent",
-                    color:
-                      roles.imageGenTimeoutMin === min
-                        ? "var(--text-primary)"
-                        : "var(--text-secondary)",
-                    boxShadow:
-                      roles.imageGenTimeoutMin === min ? "0 1px 2px rgba(0,0,0,0.06)" : undefined,
-                  }}
-                >
-                  {min}m
-                </button>
-              ))}
-            </div>
+            <SegmentedControl<string>
+              value={String(roles.imageGenTimeoutMin)}
+              onChange={(v) => updateRole({ imageGenTimeoutMin: Number(v) })}
+              rounded="full"
+              options={[5, 10, 15, 30, 60].map((min) => ({
+                value: String(min),
+                label: `${min}m`,
+              }))}
+            />
           </SettingsRow>
         )}
 
@@ -566,7 +551,7 @@ export function ModelsSection() {
                   type="password"
                   value={keyDrafts[p.id] ?? ""}
                   onChange={(e) => setKeyDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))}
-                  placeholder="API Key"
+                  placeholder={msg.settings.models.apiKeyPlaceholder}
                   className="w-40 rounded-xl px-2.5 py-1 text-[12px] outline-none"
                   style={{
                     background: "var(--bg-input)",
@@ -637,7 +622,7 @@ export function ModelsSection() {
                 <input
                   value={newProvId}
                   onChange={(e) => setNewProvId(e.target.value)}
-                  placeholder="e.g. openrouter-custom"
+                  placeholder={msg.settings.models.customProvPlaceholder}
                   className="w-full rounded-xl px-3 py-1.5 outline-none"
                   style={{
                     background: "var(--bg-input)",
@@ -685,7 +670,7 @@ export function ModelsSection() {
                 <input
                   value={newApiKey}
                   onChange={(e) => setNewApiKey(e.target.value)}
-                  placeholder="sk-... or $MY_API_KEY"
+                  placeholder={msg.settings.models.customKeyPlaceholder}
                   className="w-full rounded-xl px-3 py-1.5 outline-none"
                   style={{
                     background: "var(--bg-input)",
@@ -780,7 +765,7 @@ export function ModelsSection() {
                   onChange={(e) =>
                     setNewModelDraft((prev) => ({ ...prev, [provId]: e.target.value }))
                   }
-                  placeholder="Add model ID (e.g. qwen3-coder)"
+                  placeholder={msg.settings.models.addModelPlaceholder}
                   className="flex-1 rounded-xl px-3 py-1 font-mono text-[12px] outline-none"
                   style={{
                     background: "var(--bg-input)",

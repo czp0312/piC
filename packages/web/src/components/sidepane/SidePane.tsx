@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { DirectoryEntry } from "@pic/protocol";
 import { useAppStore } from "../../stores/appStore.js";
+import { SegmentedControl } from "../common/SegmentedControl.js";
 
 interface GitStatusSummary {
   isRepo: boolean;
@@ -137,41 +138,26 @@ export function SidePane() {
 
   return (
     <aside
-      className="macos-floating-panel flex h-full w-[380px] shrink-0 flex-col overflow-hidden"
+      className="macos-floating-panel pic-drawer-right-enter flex h-full w-[380px] shrink-0 flex-col overflow-hidden"
     >
       {/* Header Tabs */}
       <div className="hairline-b flex h-11 shrink-0 items-center justify-between px-3">
-        <div
-          className="flex items-center gap-0.5 rounded-full p-0.5"
-          style={{ background: "var(--bg-surface-2)", border: "1px solid var(--border-1)" }}
-        >
-          {(
-            [
-              { id: "git", label: msg.sidepane.git },
-              { id: "files", label: msg.sidepane.files },
-              { id: "context", label: msg.sidepane.context },
-              { id: "terminal", label: msg.sidepane.terminal },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setOpen(true, item.id)}
-              className="rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-all"
-              style={{
-                background: tab === item.id ? "var(--bg-surface-1)" : "transparent",
-                color: tab === item.id ? "var(--text-primary)" : "var(--text-secondary)",
-                boxShadow: tab === item.id ? "0 1px 2px rgba(0,0,0,0.06)" : undefined,
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl<"git" | "files" | "context" | "terminal">
+          value={tab}
+          onChange={(next) => setOpen(true, next)}
+          rounded="full"
+          size="xs"
+          options={[
+            { value: "git", label: msg.sidepane.git },
+            { value: "files", label: msg.sidepane.files },
+            { value: "context", label: msg.sidepane.context },
+            { value: "terminal", label: msg.sidepane.terminal },
+          ]}
+        />
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="rounded-full p-1.5 transition-colors hover:bg-[var(--hover-bg)]"
+          className="pic-pressable rounded-full p-1.5 hover:bg-[var(--hover-bg)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <X className="h-4 w-4" />
