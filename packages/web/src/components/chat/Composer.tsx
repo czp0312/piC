@@ -165,15 +165,17 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   const [historyCursor, setHistoryCursor] = useState<number>(-1);
   const [historyDraft, setHistoryDraft] = useState<string>("");
   const [dismissedSuggestionText, setDismissedSuggestionText] = useState<string | null>(null);
-  const [modelMenuCoords, setModelMenuCoords] = useState<{
+  const [popoverCoords, setPopoverCoords] = useState<{
     placement: "top" | "bottom";
     top?: number;
     bottom?: number;
     left: number;
+    maxHeight: number;
   } | null>(null);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const composerContainerRef = useRef<HTMLDivElement>(null);
   const inputShellRef = useRef<HTMLDivElement>(null);
   const slashMenuRef = useRef<HTMLDivElement>(null);
   const mentionMenuRef = useRef<HTMLDivElement>(null);
@@ -183,40 +185,88 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   const workflowSlotRef = useRef<HTMLDivElement>(null);
   const thinkingSlotRef = useRef<HTMLDivElement>(null);
   const modelTriggerRef = useRef<HTMLButtonElement>(null);
-  const modelPanelRef = useRef<HTMLDivElement>(null);
+  const popoverPanelRef = useRef<HTMLDivElement>(null);
 
   const updateDraftText = useCallback((next: string) => {
     setDismissedSuggestionText(null);
     setText(next);
   }, []);
 
-  const updateModelMenuPosition = useCallback(() => {
-    const el = modelTriggerRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const panelWidth = Math.min(476, Math.max(280, window.innerWidth - 16));
-    const panelHeight = 368;
-    const spaceAbove = rect.top;
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const openUpward = spaceAbove >= panelHeight || spaceAbove >= spaceBelow;
+  const updatePopoverPosition = useCallback(
+    (kind: Exclude<PopoverKind, null | "project">) => {
+      const triggerEl =
+        kind === "plus"
+          ? plusSlotRef.current
+          : kind === "permission"
+            ? permissionSlotRef.current
+            : kind === "workflow"
+              ? workflowSlotRef.current
+              : kind === "thinking"
+                ? thinkingSlotRef.current
+                : modelTriggerRef.current;
+      if (!triggerEl) return;
 
-    let left = rect.right - panelWidth;
-    if (left < 8) left = 8;
-    if (left + panelWidth > window.innerWidth - 8) {
-      left = Math.max(8, window.innerWidth - panelWidth - 8);
-    }
+      const triggerRect = triggerEl.getBoundingClientRect();
+      const containerRect = (
+        composerContainerRef.current ??
+        inputShellRef.current ??
+        triggerEl
+      ).getBoundingClientRect();
 
-    setModelMenuCoords(
-      openUpward
-        ? { placement: "top", bottom: window.innerHeight - rect.top + 6, left }
-        : { placement: "bottom", top: rect.bottom + 6, left },
-    );
-  }, []);
+      const spec =
+        kind === "plus"
+          ? { width: 288, preferredHeight: 360, align: "left" as const }
+          : kind === "permission"
+            ? { width: 256, preferredHeight: 280, align: "left" as const }
+            : kind === "workflow"
+              ? { width: 248, preferredHeight: 240, align: "left" as const }
+              : kind === "thinking"
+                ? { width: 168, preferredHeight: 260, align: "right" as const }
+                : {
+                    width: Math.min(476, Math.max(280, window.innerWidth - 16)),
+                    preferredHeight: 368,
+                    align: "right" as const,
+                  };
+
+      const spaceBelow = Math.max(0, window.innerHeight - containerRect.bottom - 14);
+      const spaceAbove = Math.max(0, containerRect.top - 14);
+      const openBelow = heroMode
+        ? spaceBelow >= Math.min(spec.preferredHeight, 220) || spaceBelow >= spaceAbove
+        : spaceBelow >= spec.preferredHeight && spaceBelow > spaceAbove;
+
+      let left =
+        spec.align === "right" ? triggerRect.right - spec.width : triggerRect.left;
+      if (left + spec.width > window.innerWidth - 8) {
+        left = Math.max(8, window.innerWidth - spec.width - 8);
+      }
+      if (left < 8) left = 8;
+
+      const maxHeight = Math.max(
+        180,
+        Math.min(spec.preferredHeight, openBelow ? spaceBelow : spaceAbove),
+      );
+
+      setPopoverCoords(
+        openBelow
+          ? { placement: "bottom", top: containerRect.bottom + 8, left, maxHeight }
+          : {
+              placement: "top",
+              bottom: window.innerHeight - containerRect.top + 8,
+              left,
+              maxHeight,
+            },
+      );
+    },
+    [heroMode],
+  );
 
   useLayoutEffect(() => {
-    if (openPopover !== "model") return;
-    updateModelMenuPosition();
-  }, [openPopover, updateModelMenuPosition]);
+    if (!openPopover || openPopover === "project") {
+      setPopoverCoords(null);
+      return;
+    }
+    updatePopoverPosition(openPopover);
+  }, [openPopover, updatePopoverPosition]);
 
   useEffect(() => {
     const onGlobalClose = (e: Event) => {
@@ -239,14 +289,13 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   useEffect(() => {
     if (!openPopover) return;
     const isInsideActivePopover = (target: Node) => {
+      if (popoverPanelRef.current?.contains(target)) return true;
       if (openPopover === "plus") return Boolean(plusSlotRef.current?.contains(target));
       if (openPopover === "project") return Boolean(projectSlotRef.current?.contains(target));
       if (openPopover === "permission") return Boolean(permissionSlotRef.current?.contains(target));
       if (openPopover === "workflow") return Boolean(workflowSlotRef.current?.contains(target));
       if (openPopover === "thinking") return Boolean(thinkingSlotRef.current?.contains(target));
-      return Boolean(
-        modelTriggerRef.current?.contains(target) || modelPanelRef.current?.contains(target),
-      );
+      return Boolean(modelTriggerRef.current?.contains(target));
     };
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -839,6 +888,8 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
           </div>
         )}
 
+        {/* Composer Container (Top Tray + White Input Card) used as non-overlapping popover anchor */}
+        <div ref={composerContainerRef} className="relative">
         {/* Codex-Style Top Environment Tray tucked seamlessly behind the input card */}
         <div
           className="mx-3 -mb-3 flex items-center justify-between gap-2 rounded-t-[16px] px-3.5 pt-2 pb-4 text-[12px]"
@@ -1102,162 +1153,6 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                     }`}
                   />
                 </button>
-
-                {openPopover === "plus" && (
-                  <div
-                    className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-40 max-h-[380px] w-72 overflow-y-auto rounded-2xl p-1.5 text-[12px]"
-                    style={{
-                      background: "var(--bg-overlay)",
-                      border: "1px solid var(--border-2)",
-                      boxShadow: "var(--shadow-popover)",
-                    }}
-                  >
-                    {/* Section: Add */}
-                    <div
-                      className="px-2.5 pt-1 pb-1 text-[10.5px] font-medium"
-                      style={{ color: "var(--text-tertiary)" }}
-                    >
-                      {msg.chat.plusSectionAdd}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenPopover(null);
-                        fileRef.current?.click();
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      <Paperclip className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                      <span className="font-medium">{msg.chat.attachFile}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenPopover("project");
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                      <div className="min-w-0 flex-1 truncate">
-                        <span className="font-medium">{msg.chat.projectSwitch}</span>
-                        <span className="ml-2 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                          {currentWorkspace ? currentWorkspace.name : msg.chat.noProjectShort}
-                        </span>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenPopover(null);
-                        updateDraftText(text.startsWith("/") ? text : "/" + text);
-                        textareaRef.current?.focus();
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      <Slash className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                      <div className="min-w-0 flex-1 truncate">
-                        <span className="font-medium">{msg.chat.slashCommandsItem}</span>
-                        <span className="ml-2 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                          {msg.chat.slashCommandsDesc}
-                        </span>
-                      </div>
-                    </button>
-
-                    {/* Section: Workflow Mode */}
-                    <div
-                      className="mt-1.5 px-2.5 pt-2 pb-1 text-[10.5px] font-medium"
-                      style={{
-                        borderTop: "0.5px solid var(--divider)",
-                        color: "var(--text-tertiary)",
-                      }}
-                    >
-                      {msg.chat.plusSectionMode}
-                    </div>
-                    {workflowOptions.map((opt) => {
-                      const selected = opt.value === workflowMode;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => {
-                            setOpenPopover(null);
-                            void setSessionMode({ workflowMode: opt.value });
-                            textareaRef.current?.focus();
-                          }}
-                          className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
-                          style={{
-                            background: selected ? "var(--accent-tint)" : undefined,
-                          }}
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            {opt.value === "goal" ? (
-                              <Target className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
-                            ) : (
-                              <Compass
-                                className="h-3.5 w-3.5 shrink-0"
-                                style={{
-                                  color: opt.value === "plan" ? "var(--pi-blue)" : "var(--text-secondary)",
-                                }}
-                              />
-                            )}
-                            <div className="min-w-0">
-                              <div className="font-medium" style={{ color: "var(--text-primary)" }}>
-                                {opt.label}
-                              </div>
-                              <div className="truncate text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
-                                {opt.desc}
-                              </div>
-                            </div>
-                          </div>
-                          {selected && <Check className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />}
-                        </button>
-                      );
-                    })}
-
-                    {/* Section: Bots / Agents */}
-                    {botsEnabled && bots.length > 0 && (
-                      <>
-                        <div
-                          className="mt-1.5 px-2.5 pt-2 pb-1 text-[10.5px] font-medium"
-                          style={{
-                            borderTop: "0.5px solid var(--divider)",
-                            color: "var(--text-tertiary)",
-                          }}
-                        >
-                          {msg.chat.plusSectionBots}
-                        </div>
-                        {bots.map((bot) => (
-                          <button
-                            key={bot.id}
-                            type="button"
-                            onClick={() => {
-                              setOpenPopover(null);
-                              const prefix = text.trim() ? `${text.trimEnd()} @${bot.name} ` : `@${bot.name} `;
-                              updateDraftText(prefix);
-                              textareaRef.current?.focus();
-                            }}
-                            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
-                          >
-                            <Bot className="h-3.5 w-3.5 shrink-0" style={{ color: bot.color || "var(--accent)" }} />
-                            <div className="min-w-0 flex-1 truncate">
-                              <span className="font-medium" style={{ color: "var(--text-primary)" }}>
-                                {bot.name}
-                              </span>
-                              {(bot.delegationNote || bot.role) && (
-                                <span className="ml-2 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                                  {bot.delegationNote || bot.role}
-                                </span>
-                              )}
-                            </div>
-                          </button>
-                        ))}
-                      </>
-                    )}
-                  </div>
-                )}
               </div>
 
               {/* Permission Mode Inline Selector (Codex-style right next to +) */}
@@ -1280,49 +1175,6 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                   <Shield className="h-3.5 w-3.5 shrink-0" style={{ color: activePermissionMeta.dot }} />
                   <span className="whitespace-nowrap">{activePermissionMeta.label}</span>
                 </button>
-
-                {openPopover === "permission" && (
-                  <div
-                    className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-40 w-64 rounded-2xl p-1.5 text-[12px]"
-                    style={{
-                      background: "var(--bg-overlay)",
-                      border: "1px solid var(--border-2)",
-                      boxShadow: "var(--shadow-popover)",
-                    }}
-                  >
-                    {permissionOptions.map((opt) => {
-                      const selected = opt.value === permissionMode;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => {
-                            setOpenPopover(null);
-                            void setSessionMode({ permissionMode: opt.value });
-                            textareaRef.current?.focus();
-                          }}
-                          className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
-                          style={{
-                            background: selected ? "var(--accent-tint)" : undefined,
-                          }}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 font-medium" style={{ color: "var(--text-primary)" }}>
-                              <span className="h-2 w-2 rounded-full" style={{ background: opt.dot }} />
-                              <span>{opt.label}</span>
-                            </div>
-                            <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
-                              {opt.desc}
-                            </div>
-                          </div>
-                          {selected && (
-                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
 
               {/* Active Non-Default Workflow Pill (Plan / Goal) */}
@@ -1345,48 +1197,6 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                     )}
                     <span className="whitespace-nowrap">{activeWorkflowMeta.label}</span>
                   </button>
-
-                  {openPopover === "workflow" && (
-                    <div
-                      className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-40 w-60 rounded-2xl p-1.5 text-[12px]"
-                      style={{
-                        background: "var(--bg-overlay)",
-                        border: "1px solid var(--border-2)",
-                        boxShadow: "var(--shadow-popover)",
-                      }}
-                    >
-                      {workflowOptions.map((opt) => {
-                        const selected = opt.value === workflowMode;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => {
-                              setOpenPopover(null);
-                              void setSessionMode({ workflowMode: opt.value });
-                              textareaRef.current?.focus();
-                            }}
-                            className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
-                            style={{
-                              background: selected ? "var(--accent-tint)" : undefined,
-                            }}
-                          >
-                            <div className="min-w-0">
-                              <div className="font-medium" style={{ color: "var(--text-primary)" }}>
-                                {opt.label}
-                              </div>
-                              <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
-                                {opt.desc}
-                              </div>
-                            </div>
-                            {selected && (
-                              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -1424,46 +1234,6 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                     {currentModel ? `${currentModel.name || currentModel.id}` : msg.chat.modelSelect}
                   </span>
                 </button>
-
-                {openPopover === "model" &&
-                  modelMenuCoords &&
-                  typeof document !== "undefined" &&
-                  createPortal(
-                    <div
-                      ref={modelPanelRef}
-                      className="fixed z-[70]"
-                      style={{
-                        top: modelMenuCoords.top,
-                        bottom: modelMenuCoords.bottom,
-                        left: modelMenuCoords.left,
-                      }}
-                    >
-                      <TwoColumnModelPanel
-                        placement={modelMenuCoords.placement}
-                        value={currentModelSpec}
-                        models={models}
-                        onClose={() => {
-                          setOpenPopover(null);
-                          textareaRef.current?.focus();
-                        }}
-                        onSelect={(_spec, modelObj) => {
-                          setOpenPopover(null);
-                          if (modelObj) {
-                            if (activeSessionId) {
-                              void setSessionModel(modelObj.provider, modelObj.id);
-                            } else {
-                              void updatePiSettings({
-                                defaultProvider: modelObj.provider,
-                                defaultModel: modelObj.id,
-                              });
-                            }
-                          }
-                          textareaRef.current?.focus();
-                        }}
-                      />
-                    </div>,
-                    document.body,
-                  )}
               </div>
 
               {/* Model-Aware Thinking Level Picker */}
@@ -1488,41 +1258,6 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                       {msg.common.thinkingLevels[currentThinking] ?? currentThinking}
                     </span>
                   </button>
-
-                  {openPopover === "thinking" && (
-                    <div
-                      className="macos-glass pic-popover-up-enter absolute right-0 bottom-9 z-40 w-40 rounded-2xl p-1.5"
-                      style={{
-                        background: "var(--bg-overlay)",
-                        border: "1px solid var(--border-2)",
-                        boxShadow: "var(--shadow-popover)",
-                      }}
-                    >
-                      {supportedThinkingLevels.map((lvl) => (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() => {
-                            setOpenPopover(null);
-                            if (activeSessionId) {
-                              void setSessionThinkingLevel(lvl);
-                            } else {
-                              void updatePiSettings({ defaultThinkingLevel: lvl });
-                            }
-                            textareaRef.current?.focus();
-                          }}
-                          className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
-                          style={{
-                            color: currentThinking === lvl ? "var(--accent)" : "var(--text-primary)",
-                            background: currentThinking === lvl ? "var(--accent-tint)" : undefined,
-                          }}
-                        >
-                          <span>{msg.common.thinkingLevels[lvl]}</span>
-                          {currentThinking === lvl && <Check className="h-3.5 w-3.5" />}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -1585,6 +1320,337 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             </div>
           </div>
         </div>
+        </div>
+
+        {/* Portal Popovers: anchored cleanly outside the entire composer so they NEVER obscure the input box */}
+        {openPopover &&
+          openPopover !== "project" &&
+          popoverCoords &&
+          typeof document !== "undefined" &&
+          createPortal(
+            <div
+              ref={popoverPanelRef}
+              className="fixed z-[70]"
+              style={{
+                top: popoverCoords.top,
+                bottom: popoverCoords.bottom,
+                left: popoverCoords.left,
+              }}
+            >
+              {openPopover === "plus" && (
+                <div
+                  className={`macos-glass ${
+                    popoverCoords.placement === "top" ? "pic-popover-up-enter" : "pic-popover-enter"
+                  } w-72 overflow-y-auto rounded-2xl p-1.5 text-[12px]`}
+                  style={{
+                    maxHeight: popoverCoords.maxHeight,
+                    background: "var(--bg-overlay)",
+                    border: "1px solid var(--border-2)",
+                    boxShadow: "var(--shadow-popover)",
+                  }}
+                >
+                  <div
+                    className="px-2.5 pt-1 pb-1 text-[10.5px] font-medium"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    {msg.chat.plusSectionAdd}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenPopover(null);
+                      fileRef.current?.click();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    <Paperclip className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                    <span className="font-medium">{msg.chat.attachFile}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenPopover("project");
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                    <div className="min-w-0 flex-1 truncate">
+                      <span className="font-medium">{msg.chat.projectSwitch}</span>
+                      <span className="ml-2 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                        {currentWorkspace ? currentWorkspace.name : msg.chat.noProjectShort}
+                      </span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenPopover(null);
+                      updateDraftText(text.startsWith("/") ? text : "/" + text);
+                      textareaRef.current?.focus();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    <Slash className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                    <div className="min-w-0 flex-1 truncate">
+                      <span className="font-medium">{msg.chat.slashCommandsItem}</span>
+                      <span className="ml-2 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                        {msg.chat.slashCommandsDesc}
+                      </span>
+                    </div>
+                  </button>
+
+                  <div
+                    className="mt-1.5 px-2.5 pt-2 pb-1 text-[10.5px] font-medium"
+                    style={{
+                      borderTop: "0.5px solid var(--divider)",
+                      color: "var(--text-tertiary)",
+                    }}
+                  >
+                    {msg.chat.plusSectionMode}
+                  </div>
+                  {workflowOptions.map((opt) => {
+                    const selected = opt.value === workflowMode;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setOpenPopover(null);
+                          void setSessionMode({ workflowMode: opt.value });
+                          textareaRef.current?.focus();
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                        style={{
+                          background: selected ? "var(--accent-tint)" : undefined,
+                        }}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          {opt.value === "goal" ? (
+                            <Target className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                          ) : (
+                            <Compass
+                              className="h-3.5 w-3.5 shrink-0"
+                              style={{
+                                color: opt.value === "plan" ? "var(--pi-blue)" : "var(--text-secondary)",
+                              }}
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-medium" style={{ color: "var(--text-primary)" }}>
+                              {opt.label}
+                            </div>
+                            <div className="truncate text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
+                              {opt.desc}
+                            </div>
+                          </div>
+                        </div>
+                        {selected && <Check className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />}
+                      </button>
+                    );
+                  })}
+
+                  {botsEnabled && bots.length > 0 && (
+                    <>
+                      <div
+                        className="mt-1.5 px-2.5 pt-2 pb-1 text-[10.5px] font-medium"
+                        style={{
+                          borderTop: "0.5px solid var(--divider)",
+                          color: "var(--text-tertiary)",
+                        }}
+                      >
+                        {msg.chat.plusSectionBots}
+                      </div>
+                      {bots.map((bot) => (
+                        <button
+                          key={bot.id}
+                          type="button"
+                          onClick={() => {
+                            setOpenPopover(null);
+                            const prefix = text.trim() ? `${text.trimEnd()} @${bot.name} ` : `@${bot.name} `;
+                            updateDraftText(prefix);
+                            textareaRef.current?.focus();
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                        >
+                          <Bot className="h-3.5 w-3.5 shrink-0" style={{ color: bot.color || "var(--accent)" }} />
+                          <div className="min-w-0 flex-1 truncate">
+                            <span className="font-medium" style={{ color: "var(--text-primary)" }}>
+                              {bot.name}
+                            </span>
+                            {(bot.delegationNote || bot.role) && (
+                              <span className="ml-2 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                                {bot.delegationNote || bot.role}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {openPopover === "permission" && (
+                <div
+                  className={`macos-glass ${
+                    popoverCoords.placement === "top" ? "pic-popover-up-enter" : "pic-popover-enter"
+                  } w-64 overflow-y-auto rounded-2xl p-1.5 text-[12px]`}
+                  style={{
+                    maxHeight: popoverCoords.maxHeight,
+                    background: "var(--bg-overlay)",
+                    border: "1px solid var(--border-2)",
+                    boxShadow: "var(--shadow-popover)",
+                  }}
+                >
+                  {permissionOptions.map((opt) => {
+                    const selected = opt.value === permissionMode;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setOpenPopover(null);
+                          void setSessionMode({ permissionMode: opt.value });
+                          textareaRef.current?.focus();
+                        }}
+                        className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                        style={{
+                          background: selected ? "var(--accent-tint)" : undefined,
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 font-medium" style={{ color: "var(--text-primary)" }}>
+                            <span className="h-2 w-2 rounded-full" style={{ background: opt.dot }} />
+                            <span>{opt.label}</span>
+                          </div>
+                          <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
+                            {opt.desc}
+                          </div>
+                        </div>
+                        {selected && (
+                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {openPopover === "workflow" && (
+                <div
+                  className={`macos-glass ${
+                    popoverCoords.placement === "top" ? "pic-popover-up-enter" : "pic-popover-enter"
+                  } w-60 overflow-y-auto rounded-2xl p-1.5 text-[12px]`}
+                  style={{
+                    maxHeight: popoverCoords.maxHeight,
+                    background: "var(--bg-overlay)",
+                    border: "1px solid var(--border-2)",
+                    boxShadow: "var(--shadow-popover)",
+                  }}
+                >
+                  {workflowOptions.map((opt) => {
+                    const selected = opt.value === workflowMode;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setOpenPopover(null);
+                          void setSessionMode({ workflowMode: opt.value });
+                          textareaRef.current?.focus();
+                        }}
+                        className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                        style={{
+                          background: selected ? "var(--accent-tint)" : undefined,
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium" style={{ color: "var(--text-primary)" }}>
+                            {opt.label}
+                          </div>
+                          <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
+                            {opt.desc}
+                          </div>
+                        </div>
+                        {selected && (
+                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {openPopover === "thinking" && (
+                <div
+                  className={`macos-glass ${
+                    popoverCoords.placement === "top" ? "pic-popover-up-enter" : "pic-popover-enter"
+                  } w-42 overflow-y-auto rounded-2xl p-1.5`}
+                  style={{
+                    maxHeight: popoverCoords.maxHeight,
+                    background: "var(--bg-overlay)",
+                    border: "1px solid var(--border-2)",
+                    boxShadow: "var(--shadow-popover)",
+                  }}
+                >
+                  {supportedThinkingLevels.map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => {
+                        setOpenPopover(null);
+                        if (activeSessionId) {
+                          void setSessionThinkingLevel(lvl);
+                        } else {
+                          void updatePiSettings({ defaultThinkingLevel: lvl });
+                        }
+                        textareaRef.current?.focus();
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
+                      style={{
+                        color: currentThinking === lvl ? "var(--accent)" : "var(--text-primary)",
+                        background: currentThinking === lvl ? "var(--accent-tint)" : undefined,
+                      }}
+                    >
+                      <span>{msg.common.thinkingLevels[lvl]}</span>
+                      {currentThinking === lvl && <Check className="h-3.5 w-3.5" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {openPopover === "model" && (
+                <TwoColumnModelPanel
+                  placement={popoverCoords.placement}
+                  maxHeight={popoverCoords.maxHeight}
+                  value={currentModelSpec}
+                  models={models}
+                  onClose={() => {
+                    setOpenPopover(null);
+                    textareaRef.current?.focus();
+                  }}
+                  onSelect={(_spec, modelObj) => {
+                    setOpenPopover(null);
+                    if (modelObj) {
+                      if (activeSessionId) {
+                        void setSessionModel(modelObj.provider, modelObj.id);
+                      } else {
+                        void updatePiSettings({
+                          defaultProvider: modelObj.provider,
+                          defaultModel: modelObj.id,
+                        });
+                      }
+                    }
+                    textareaRef.current?.focus();
+                  }}
+                />
+              )}
+            </div>,
+            document.body,
+          )}
       </div>
     </div>
   );

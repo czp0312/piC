@@ -31,6 +31,7 @@ export function TwoColumnModelPanel({
   models,
   specialOptions = [],
   placement = "bottom",
+  maxHeight,
   className = "",
 }: {
   value: string;
@@ -39,6 +40,7 @@ export function TwoColumnModelPanel({
   models: PiModel[];
   specialOptions?: ModelSpecialOption[];
   placement?: "top" | "bottom";
+  maxHeight?: number;
   className?: string;
 }) {
   const msg = useAppStore((s) => s.messages);
@@ -107,6 +109,7 @@ export function TwoColumnModelPanel({
         background: "var(--bg-overlay)",
         border: "1px solid var(--border-2)",
         boxShadow: "var(--shadow-popover)",
+        ...(maxHeight ? { maxHeight } : {}),
       }}
     >
       {/* Search + Special Options Bar */}
@@ -176,7 +179,10 @@ export function TwoColumnModelPanel({
       </div>
 
       {/* Two-Column Split: Providers Left | Models Right */}
-      <div className="flex h-[300px] min-h-[220px]">
+      <div
+        className="flex min-h-0 flex-1"
+        style={{ height: maxHeight ? Math.max(180, Math.min(300, maxHeight - 60)) : 300 }}
+      >
         {/* Left Provider Column */}
         <div
           className="w-[152px] shrink-0 overflow-y-auto p-1.5"

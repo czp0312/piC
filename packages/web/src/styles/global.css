@@ -469,7 +469,8 @@ button:disabled,
 }
 
 .claude-prose .katex {
-  font-size: 1.04em;
+  font-size: 1.12em;
+  line-height: 1.2;
   color: var(--text-primary);
 }
 

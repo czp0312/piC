@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import { createRequire } from "node:module";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Markdown from "react-markdown";
@@ -62,5 +64,11 @@ describe("markdown math rendering", () => {
     // Raw LaTeX source commands should not leak unparsed outside KaTeX MathML annotations
     expect(html).not.toContain("$$e^{x}");
     expect(html).not.toContain("$-\\frac{1}{2}x^2$");
+
+    // Ensure bundled katex CSS matches rehype-katex emitted sizing classes (prevents 0.16 vs 0.19 mismatch)
+    const req = createRequire(import.meta.url);
+    const katexCss = fs.readFileSync(req.resolve("katex/dist/katex.min.css"), "utf8");
+    expect(html).toContain("sizing reset-size6 size3");
+    expect(katexCss).toContain(".sizing.reset-size6.size3");
   });
 });
