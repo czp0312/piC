@@ -14,6 +14,9 @@ importers:
       concurrently:
         specifier: ^9.1.2
         version: 9.2.5
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       oxfmt:
         specifier: ^0.46.0
         version: 0.46.0
@@ -71,10 +74,6 @@ importers:
         version: 8.18.2
 
   packages/desktop:
-    dependencies:
-      '@pic/protocol':
-        specifier: workspace:*
-        version: link:../protocol
     devDependencies:
       cross-env:
         specifier: ^7.0.3

@@ -3,15 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "piC desktop client for the pi coding agent",
+  "author": {
+    "name": "piC contributors"
+  },
+  "homepage": "https://github.com/czp0312/piC",
   "main": "./dist/main.js",
   "scripts": {
     "dev": "pnpm --filter @pic/daemon... build && pnpm build && concurrently -k -n web,desktop -c cyan,magenta \"pnpm --filter @pic/web dev\" \"wait-on -t 30000 http-get://127.0.0.1:5173 && cross-env PIC_DEV_URL=http://127.0.0.1:5173 electron .\"",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "pack": "pnpm build && electron-builder --config electron-builder.yml --dir"
-  },
-  "dependencies": {
-    "@pic/protocol": "workspace:*"
+    "pack": "pnpm build && electron-builder --config electron-builder.yml --dir",
+    "dist": "electron-builder --config electron-builder.yml --publish never",
+    "dist:win": "electron-builder --config electron-builder.yml --win --publish never"
   },
   "devDependencies": {
     "cross-env": "^7.0.3",

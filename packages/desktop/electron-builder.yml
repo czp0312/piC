@@ -1,15 +1,19 @@
 appId: dev.pic.client
 productName: piC
+copyright: Copyright © 2026 piC contributors
 directories:
   output: release
 files:
   - dist/**/*
   - package.json
 extraResources:
+  # Static web build served by the daemon.
   - from: ../web/dist
     to: web-dist
-  - from: ../daemon/dist
+  # Self-contained daemon bundle (all runtime deps inlined).
+  - from: ../daemon/dist-bundle
     to: daemon-dist
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 win:
   target:
     - target: nsis
@@ -18,6 +22,14 @@ win:
     - target: zip
       arch:
         - x64
+nsis:
+  artifactName: ${productName}-${version}-setup-${arch}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: piC
 mac:
   target:
     - dmg
