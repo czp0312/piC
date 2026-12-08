@@ -233,7 +233,7 @@ export function ContextMeter({
             return next;
           });
         }}
-        className="macos-pill-btn flex h-6.5 items-center px-2 text-[11px] opacity-85 transition-all hover:bg-[var(--hover-bg)] hover:opacity-100"
+        className="macos-pill-btn flex h-6 items-center px-2 text-[11px] opacity-85 transition-all hover:bg-[var(--hover-bg)] hover:opacity-100"
         style={{ color: "var(--text-secondary)" }}
       >
         <ContextMeterGraphic usedPercent={usedPct} styleVariant={styleVariant} mode={mode} />
@@ -241,7 +241,7 @@ export function ContextMeter({
 
       {open && (
         <div
-          className="macos-glass pic-popover-up-enter absolute right-0 bottom-9 z-30 w-64 rounded-2xl p-3 text-[12px]"
+          className="macos-glass pic-popover-up-enter absolute right-0 bottom-8 z-40 w-64 rounded-2xl p-3 text-[12px]"
           style={{
             background: "var(--bg-overlay)",
             border: "1px solid var(--border-2)",

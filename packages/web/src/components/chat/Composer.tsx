@@ -22,8 +22,10 @@ import {
   FileText,
   Folder,
   FolderPlus,
+  Laptop,
   MessageSquare,
   Paperclip,
+  Plus,
   Server,
   Shield,
   Slash,
@@ -118,7 +120,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-type PopoverKind = "model" | "thinking" | "project" | "permission" | "workflow" | null;
+type PopoverKind = "plus" | "model" | "thinking" | "project" | "permission" | "workflow" | null;
 
 export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   const msg = useAppStore((s) => s.messages);
@@ -175,6 +177,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   const inputShellRef = useRef<HTMLDivElement>(null);
   const slashMenuRef = useRef<HTMLDivElement>(null);
   const mentionMenuRef = useRef<HTMLDivElement>(null);
+  const plusSlotRef = useRef<HTMLDivElement>(null);
   const projectSlotRef = useRef<HTMLDivElement>(null);
   const permissionSlotRef = useRef<HTMLDivElement>(null);
   const workflowSlotRef = useRef<HTMLDivElement>(null);
@@ -236,6 +239,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   useEffect(() => {
     if (!openPopover) return;
     const isInsideActivePopover = (target: Node) => {
+      if (openPopover === "plus") return Boolean(plusSlotRef.current?.contains(target));
       if (openPopover === "project") return Boolean(projectSlotRef.current?.contains(target));
       if (openPopover === "permission") return Boolean(permissionSlotRef.current?.contains(target));
       if (openPopover === "workflow") return Boolean(workflowSlotRef.current?.contains(target));
@@ -835,7 +839,140 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
           </div>
         )}
 
-        {/* Unified Input Shell (Attachments + Textarea + Inline Action Footer) */}
+        {/* Codex-Style Top Environment Tray tucked seamlessly behind the input card */}
+        <div
+          className="mx-3 -mb-3 flex items-center justify-between gap-2 rounded-t-[16px] px-3.5 pt-2 pb-4 text-[12px]"
+          style={{
+            background: "var(--bg-surface-2)",
+            border: "1px solid var(--border-1)",
+            borderBottom: "none",
+          }}
+        >
+          {/* Left: Host Indicator + Project Switcher */}
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className="flex shrink-0 items-center gap-1.5 font-medium"
+              style={{ color: "var(--text-primary)" }}
+            >
+              {currentWorkspace && currentWorkspace.hostKind !== "local" ? (
+                <Server className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--pi-blue)" }} />
+              ) : (
+                <Laptop className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--text-secondary)" }} />
+              )}
+              <span className="max-w-[120px] truncate">
+                {currentWorkspace && currentWorkspace.hostKind !== "local"
+                  ? currentWorkspace.deviceLabel || currentWorkspace.hostKind.toUpperCase()
+                  : msg.chat.localHost}
+              </span>
+            </span>
+
+            {/* Project Switcher */}
+            <div ref={projectSlotRef} className="relative min-w-0">
+              <button
+                type="button"
+                title={msg.chat.projectSwitch}
+                onClick={() => togglePopover("project")}
+                className="macos-pill-btn flex h-6 max-w-[210px] items-center gap-1.5 px-2 text-[12px] hover:bg-[var(--hover-bg)]"
+                style={{
+                  background: openPopover === "project" ? "var(--hover-bg)" : undefined,
+                  color: currentWorkspace ? "var(--text-primary)" : "var(--text-tertiary)",
+                }}
+              >
+                <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                <span className="truncate font-medium">
+                  {currentWorkspace ? currentWorkspace.name : msg.chat.selectProject}
+                </span>
+                <ChevronDown className="h-3 w-3 shrink-0 opacity-50" />
+              </button>
+
+              {openPopover === "project" && (
+                <div
+                  className="macos-glass pic-popover-up-enter absolute bottom-8 left-0 z-40 w-64 rounded-2xl p-1.5 text-[12px]"
+                  style={{
+                    background: "var(--bg-overlay)",
+                    border: "1px solid var(--border-2)",
+                    boxShadow: "var(--shadow-popover)",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => void handleSwitchProject(null)}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                    style={{
+                      background: !currentWorkspace ? "var(--accent-tint)" : undefined,
+                      color: !currentWorkspace ? "var(--accent)" : "var(--text-primary)",
+                    }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 font-medium">
+                        <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                        <span>{msg.chat.noProjectOption}</span>
+                      </div>
+                      <div className="pl-5.5 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
+                        {msg.chat.noProjectDesc}
+                      </div>
+                    </div>
+                    {!currentWorkspace && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  </button>
+
+                  {activeProjects.length > 0 && (
+                    <div className="my-1 max-h-52 overflow-y-auto pt-1" style={{ borderTop: "0.5px solid var(--divider)" }}>
+                      {activeProjects.map((ws) => {
+                        const selected = currentWorkspace?.id === ws.id;
+                        return (
+                          <button
+                            key={ws.id}
+                            type="button"
+                            onClick={() => void handleSwitchProject(ws.id)}
+                            className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                            style={{
+                              background: selected ? "var(--accent-tint)" : undefined,
+                              color: selected ? "var(--accent)" : "var(--text-primary)",
+                            }}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              {ws.hostKind !== "local" ? (
+                                <Server className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                              ) : (
+                                <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                              )}
+                              <span className="truncate">{ws.name}</span>
+                            </span>
+                            {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="pt-1" style={{ borderTop: "0.5px solid var(--divider)" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenPopover(null);
+                        setAddProjectModalOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left font-medium hover:bg-[var(--hover-bg)]"
+                      style={{ color: "var(--pi-blue-strong)" }}
+                    >
+                      <FolderPlus className="h-3.5 w-3.5" />
+                      <span>{msg.chat.addNewProject}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Context Meter in active sessions */}
+          <div className="flex shrink-0 items-center">
+            {activeSessionId && (
+              <ContextMeter stats={bucket?.stats} onCompact={compactActiveSession} />
+            )}
+          </div>
+        </div>
+
+        {/* Unified White Input Card (Attachments + Textarea + All Controls Inside) */}
         <div
           ref={inputShellRef}
           onDragOver={(e) => {
@@ -844,7 +981,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
           }}
           onDragLeave={() => setDragActive(false)}
           onDrop={handleDrop}
-          className="relative rounded-[22px] transition-all"
+          className="relative z-10 rounded-[22px] transition-all"
           style={{
             background: "var(--bg-input)",
             border: `1px solid ${
@@ -936,37 +1073,322 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
             style={{ color: "var(--text-primary)" }}
           />
 
-          {/* Inner Card Footer: Attach / Slash / Stream Behavior on Left; Thinking / Model / Send on Right */}
-          <div className="flex items-center justify-between gap-2 px-2.5 pt-1 pb-2 text-[12px]">
-            <div className="flex min-w-0 items-center gap-1">
-              <input
-                ref={fileRef}
-                type="file"
-                multiple
-                className="hidden"
-                onChange={handleFileInputChange}
-              />
-              <button
-                type="button"
-                title={msg.chat.attachFile}
-                onClick={() => fileRef.current?.click()}
-                className="macos-pill-btn flex h-7 w-7 shrink-0 items-center justify-center opacity-75 hover:bg-[var(--hover-bg)] hover:opacity-100"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                <Paperclip className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title="/commands"
-                onClick={() => {
-                  updateDraftText(text.startsWith("/") ? text : "/" + text);
-                  textareaRef.current?.focus();
-                }}
-                className="macos-pill-btn flex h-7 w-7 shrink-0 items-center justify-center opacity-75 hover:bg-[var(--hover-bg)] hover:opacity-100"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                <Slash className="h-3.5 w-3.5" />
-              </button>
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={handleFileInputChange}
+          />
+
+          {/* Inner Card Footer: [+] [Permission] [Active Workflow] on Left; [Model] [Thinking] [Send] on Right */}
+          <div className="flex items-center justify-between gap-2 px-3 pt-1 pb-2.5 text-[12px]">
+            <div className="flex min-w-0 items-center gap-1.5">
+              {/* Codex-style Unified + Action Menu */}
+              <div ref={plusSlotRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  title={msg.chat.plusMenuTitle}
+                  onClick={() => togglePopover("plus")}
+                  className="macos-pill-btn flex h-7 w-7 items-center justify-center hover:bg-[var(--hover-bg)]"
+                  style={{
+                    background: openPopover === "plus" ? "var(--bg-surface-2)" : undefined,
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <Plus
+                    className={`h-4 w-4 transition-transform duration-150 ${
+                      openPopover === "plus" ? "rotate-45" : ""
+                    }`}
+                  />
+                </button>
+
+                {openPopover === "plus" && (
+                  <div
+                    className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-40 max-h-[380px] w-72 overflow-y-auto rounded-2xl p-1.5 text-[12px]"
+                    style={{
+                      background: "var(--bg-overlay)",
+                      border: "1px solid var(--border-2)",
+                      boxShadow: "var(--shadow-popover)",
+                    }}
+                  >
+                    {/* Section: Add */}
+                    <div
+                      className="px-2.5 pt-1 pb-1 text-[10.5px] font-medium"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      {msg.chat.plusSectionAdd}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenPopover(null);
+                        fileRef.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      <Paperclip className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                      <span className="font-medium">{msg.chat.attachFile}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenPopover("project");
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                      <div className="min-w-0 flex-1 truncate">
+                        <span className="font-medium">{msg.chat.projectSwitch}</span>
+                        <span className="ml-2 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                          {currentWorkspace ? currentWorkspace.name : msg.chat.noProjectShort}
+                        </span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenPopover(null);
+                        updateDraftText(text.startsWith("/") ? text : "/" + text);
+                        textareaRef.current?.focus();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      <Slash className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                      <div className="min-w-0 flex-1 truncate">
+                        <span className="font-medium">{msg.chat.slashCommandsItem}</span>
+                        <span className="ml-2 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                          {msg.chat.slashCommandsDesc}
+                        </span>
+                      </div>
+                    </button>
+
+                    {/* Section: Workflow Mode */}
+                    <div
+                      className="mt-1.5 px-2.5 pt-2 pb-1 text-[10.5px] font-medium"
+                      style={{
+                        borderTop: "0.5px solid var(--divider)",
+                        color: "var(--text-tertiary)",
+                      }}
+                    >
+                      {msg.chat.plusSectionMode}
+                    </div>
+                    {workflowOptions.map((opt) => {
+                      const selected = opt.value === workflowMode;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            setOpenPopover(null);
+                            void setSessionMode({ workflowMode: opt.value });
+                            textareaRef.current?.focus();
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                          style={{
+                            background: selected ? "var(--accent-tint)" : undefined,
+                          }}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            {opt.value === "goal" ? (
+                              <Target className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                            ) : (
+                              <Compass
+                                className="h-3.5 w-3.5 shrink-0"
+                                style={{
+                                  color: opt.value === "plan" ? "var(--pi-blue)" : "var(--text-secondary)",
+                                }}
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-medium" style={{ color: "var(--text-primary)" }}>
+                                {opt.label}
+                              </div>
+                              <div className="truncate text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
+                                {opt.desc}
+                              </div>
+                            </div>
+                          </div>
+                          {selected && <Check className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />}
+                        </button>
+                      );
+                    })}
+
+                    {/* Section: Bots / Agents */}
+                    {botsEnabled && bots.length > 0 && (
+                      <>
+                        <div
+                          className="mt-1.5 px-2.5 pt-2 pb-1 text-[10.5px] font-medium"
+                          style={{
+                            borderTop: "0.5px solid var(--divider)",
+                            color: "var(--text-tertiary)",
+                          }}
+                        >
+                          {msg.chat.plusSectionBots}
+                        </div>
+                        {bots.map((bot) => (
+                          <button
+                            key={bot.id}
+                            type="button"
+                            onClick={() => {
+                              setOpenPopover(null);
+                              const prefix = text.trim() ? `${text.trimEnd()} @${bot.name} ` : `@${bot.name} `;
+                              updateDraftText(prefix);
+                              textareaRef.current?.focus();
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                          >
+                            <Bot className="h-3.5 w-3.5 shrink-0" style={{ color: bot.color || "var(--accent)" }} />
+                            <div className="min-w-0 flex-1 truncate">
+                              <span className="font-medium" style={{ color: "var(--text-primary)" }}>
+                                {bot.name}
+                              </span>
+                              {(bot.delegationNote || bot.role) && (
+                                <span className="ml-2 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                                  {bot.delegationNote || bot.role}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Permission Mode Inline Selector (Codex-style right next to +) */}
+              <div ref={permissionSlotRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  title={msg.chat.permissionMode}
+                  onClick={() => togglePopover("permission")}
+                  className="macos-pill-btn flex h-7 items-center gap-1.5 px-2 text-[12px] font-medium hover:bg-[var(--hover-bg)]"
+                  style={{
+                    background: openPopover === "permission" ? "var(--bg-surface-2)" : undefined,
+                    color:
+                      permissionMode === "full"
+                        ? "var(--accent)"
+                        : permissionMode === "edit"
+                          ? "var(--pi-blue-strong)"
+                          : "var(--text-secondary)",
+                  }}
+                >
+                  <Shield className="h-3.5 w-3.5 shrink-0" style={{ color: activePermissionMeta.dot }} />
+                  <span className="whitespace-nowrap">{activePermissionMeta.label}</span>
+                </button>
+
+                {openPopover === "permission" && (
+                  <div
+                    className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-40 w-64 rounded-2xl p-1.5 text-[12px]"
+                    style={{
+                      background: "var(--bg-overlay)",
+                      border: "1px solid var(--border-2)",
+                      boxShadow: "var(--shadow-popover)",
+                    }}
+                  >
+                    {permissionOptions.map((opt) => {
+                      const selected = opt.value === permissionMode;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            setOpenPopover(null);
+                            void setSessionMode({ permissionMode: opt.value });
+                            textareaRef.current?.focus();
+                          }}
+                          className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                          style={{
+                            background: selected ? "var(--accent-tint)" : undefined,
+                          }}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 font-medium" style={{ color: "var(--text-primary)" }}>
+                              <span className="h-2 w-2 rounded-full" style={{ background: opt.dot }} />
+                              <span>{opt.label}</span>
+                            </div>
+                            <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
+                              {opt.desc}
+                            </div>
+                          </div>
+                          {selected && (
+                            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Active Non-Default Workflow Pill (Plan / Goal) */}
+              {workflowMode !== "default" && (
+                <div ref={workflowSlotRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    title={msg.chat.workflowMode}
+                    onClick={() => togglePopover("workflow")}
+                    className="macos-pill-btn flex h-7 items-center gap-1 px-2 text-[11.5px] font-medium hover:opacity-90"
+                    style={{
+                      background: workflowMode === "plan" ? "var(--pi-blue-tint)" : "var(--accent-tint)",
+                      color: workflowMode === "plan" ? "var(--pi-blue-strong)" : "var(--accent)",
+                    }}
+                  >
+                    {workflowMode === "goal" ? (
+                      <Target className="h-3 w-3 shrink-0" />
+                    ) : (
+                      <Compass className="h-3 w-3 shrink-0" />
+                    )}
+                    <span className="whitespace-nowrap">{activeWorkflowMeta.label}</span>
+                  </button>
+
+                  {openPopover === "workflow" && (
+                    <div
+                      className="macos-glass pic-popover-up-enter absolute bottom-9 left-0 z-40 w-60 rounded-2xl p-1.5 text-[12px]"
+                      style={{
+                        background: "var(--bg-overlay)",
+                        border: "1px solid var(--border-2)",
+                        boxShadow: "var(--shadow-popover)",
+                      }}
+                    >
+                      {workflowOptions.map((opt) => {
+                        const selected = opt.value === workflowMode;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => {
+                              setOpenPopover(null);
+                              void setSessionMode({ workflowMode: opt.value });
+                              textareaRef.current?.focus();
+                            }}
+                            className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+                            style={{
+                              background: selected ? "var(--accent-tint)" : undefined,
+                            }}
+                          >
+                            <div className="min-w-0">
+                              <div className="font-medium" style={{ color: "var(--text-primary)" }}>
+                                {opt.label}
+                              </div>
+                              <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
+                                {opt.desc}
+                              </div>
+                            </div>
+                            {selected && (
+                              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {isStreaming && (
                 <SegmentedControl<"steer" | "followUp">
@@ -974,7 +1396,7 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                   onChange={setStreamBehavior}
                   rounded="full"
                   size="xs"
-                  className="ml-0.5 shrink-0"
+                  className="shrink-0"
                   options={[
                     { value: "steer", label: msg.chat.steer },
                     { value: "followUp", label: msg.chat.followUp },
@@ -983,74 +1405,15 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
               )}
             </div>
 
+            {/* Right: Model + Thinking + Send/Stop (Codex-style compact right cluster) */}
             <div className="flex min-w-0 items-center gap-1">
-              {/* Model-Aware Thinking Level Picker */}
-              {supportedThinkingLevels.length > 1 && (
-                <div ref={thinkingSlotRef} className="relative shrink-0">
-                  <button
-                    type="button"
-                    title={msg.chat.thinkingLevel}
-                    onClick={() => togglePopover("thinking")}
-                    className="macos-pill-btn flex h-7 items-center gap-1 px-2 text-[11.5px] opacity-85 hover:bg-[var(--hover-bg)] hover:opacity-100"
-                    style={{
-                      color:
-                        currentThinking === "high" ||
-                        currentThinking === "xhigh" ||
-                        currentThinking === "max"
-                          ? "var(--pi-gold-ink)"
-                          : "var(--text-secondary)",
-                    }}
-                  >
-                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                    <span className="whitespace-nowrap">
-                      {msg.common.thinkingLevels[currentThinking] ?? currentThinking}
-                    </span>
-                  </button>
-
-                  {openPopover === "thinking" && (
-                    <div
-                      className="macos-glass pic-popover-up-enter absolute right-0 bottom-9 z-30 w-40 rounded-2xl p-1.5"
-                      style={{
-                        background: "var(--bg-overlay)",
-                        border: "1px solid var(--border-2)",
-                        boxShadow: "var(--shadow-popover)",
-                      }}
-                    >
-                      {supportedThinkingLevels.map((lvl) => (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() => {
-                            setOpenPopover(null);
-                            if (activeSessionId) {
-                              void setSessionThinkingLevel(lvl);
-                            } else {
-                              void updatePiSettings({ defaultThinkingLevel: lvl });
-                            }
-                            textareaRef.current?.focus();
-                          }}
-                          className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
-                          style={{
-                            color: currentThinking === lvl ? "var(--accent)" : "var(--text-primary)",
-                            background: currentThinking === lvl ? "var(--accent-tint)" : undefined,
-                          }}
-                        >
-                          <span>{msg.common.thinkingLevels[lvl]}</span>
-                          {currentThinking === lvl && <Check className="h-3.5 w-3.5" />}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
               {/* Two-Column Model Picker */}
               <div className="relative min-w-0">
                 <button
                   ref={modelTriggerRef}
                   type="button"
                   onClick={() => togglePopover("model")}
-                  className="macos-pill-btn flex h-7 max-w-[200px] items-center gap-1.5 px-2 text-[11.5px] font-medium opacity-90 hover:bg-[var(--hover-bg)] hover:opacity-100"
+                  className="macos-pill-btn flex h-7 max-w-[200px] items-center gap-1.5 px-2 text-[12px] font-medium opacity-90 hover:bg-[var(--hover-bg)] hover:opacity-100"
                   style={{
                     background: openPopover === "model" ? "var(--bg-surface-2)" : undefined,
                     color: "var(--text-primary)",
@@ -1060,7 +1423,6 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                   <span className="truncate">
                     {currentModel ? `${currentModel.name || currentModel.id}` : msg.chat.modelSelect}
                   </span>
-                  <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
                 </button>
 
                 {openPopover === "model" &&
@@ -1104,8 +1466,68 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                   )}
               </div>
 
+              {/* Model-Aware Thinking Level Picker */}
+              {supportedThinkingLevels.length > 1 && (
+                <div ref={thinkingSlotRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    title={msg.chat.thinkingLevel}
+                    onClick={() => togglePopover("thinking")}
+                    className="macos-pill-btn flex h-7 items-center gap-1 px-2 text-[11.5px] opacity-85 hover:bg-[var(--hover-bg)] hover:opacity-100"
+                    style={{
+                      color:
+                        currentThinking === "high" ||
+                        currentThinking === "xhigh" ||
+                        currentThinking === "max"
+                          ? "var(--pi-gold-ink)"
+                          : "var(--text-tertiary)",
+                    }}
+                  >
+                    <Sparkles className="h-3 w-3 shrink-0" />
+                    <span className="whitespace-nowrap">
+                      {msg.common.thinkingLevels[currentThinking] ?? currentThinking}
+                    </span>
+                  </button>
+
+                  {openPopover === "thinking" && (
+                    <div
+                      className="macos-glass pic-popover-up-enter absolute right-0 bottom-9 z-40 w-40 rounded-2xl p-1.5"
+                      style={{
+                        background: "var(--bg-overlay)",
+                        border: "1px solid var(--border-2)",
+                        boxShadow: "var(--shadow-popover)",
+                      }}
+                    >
+                      {supportedThinkingLevels.map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => {
+                            setOpenPopover(null);
+                            if (activeSessionId) {
+                              void setSessionThinkingLevel(lvl);
+                            } else {
+                              void updatePiSettings({ defaultThinkingLevel: lvl });
+                            }
+                            textareaRef.current?.focus();
+                          }}
+                          className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
+                          style={{
+                            color: currentThinking === lvl ? "var(--accent)" : "var(--text-primary)",
+                            background: currentThinking === lvl ? "var(--accent-tint)" : undefined,
+                          }}
+                        >
+                          <span>{msg.common.thinkingLevels[lvl]}</span>
+                          {currentThinking === lvl && <Check className="h-3.5 w-3.5" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Merged Send / Stop Action Area */}
-              <div className="ml-0.5 flex shrink-0 items-center gap-1">
+              <div className="ml-1 flex shrink-0 items-center gap-1">
                 {isStreaming && !hasDraft ? (
                   <button
                     type="button"
@@ -1161,265 +1583,6 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
                 )}
               </div>
             </div>
-          </div>
-        </div>
-
-        {/* Clean Single-Row Session Environment & Context Bar */}
-        <div className="mt-1.5 flex items-center justify-between gap-2 px-1.5 text-[11.5px]">
-          {/* Left: Workspace, Permission Mode, Workflow Mode */}
-          <div className="flex min-w-0 items-center gap-1">
-            {/* Project Switcher (incl. No Project / Scratchpad) */}
-            <div ref={projectSlotRef} className="relative min-w-0">
-              <button
-                type="button"
-                title={msg.chat.projectSwitch}
-                onClick={() => togglePopover("project")}
-                className="macos-pill-btn flex h-6.5 max-w-[160px] items-center gap-1.5 px-2 text-[11.5px] font-medium hover:bg-[var(--hover-bg)]"
-                style={{
-                  background: openPopover === "project" ? "var(--bg-surface-2)" : undefined,
-                  color: currentWorkspace ? "var(--text-primary)" : "var(--pi-blue-strong)",
-                }}
-              >
-                {currentWorkspace ? (
-                  currentWorkspace.hostKind !== "local" ? (
-                    <Server className="h-3 w-3 shrink-0" style={{ color: "var(--pi-blue)" }} />
-                  ) : (
-                    <Folder className="h-3 w-3 shrink-0" style={{ color: "var(--text-secondary)" }} />
-                  )
-                ) : (
-                  <MessageSquare className="h-3 w-3 shrink-0" style={{ color: "var(--pi-blue)" }} />
-                )}
-                <span className="truncate">
-                  {currentWorkspace ? currentWorkspace.name : msg.chat.noProjectShort}
-                </span>
-                <ChevronDown className="h-3 w-3 shrink-0 opacity-55" />
-              </button>
-
-              {openPopover === "project" && (
-                <div
-                  className="macos-glass pic-popover-up-enter absolute bottom-8 left-0 z-30 w-64 rounded-2xl p-1.5 text-[12px]"
-                  style={{
-                    background: "var(--bg-overlay)",
-                    border: "1px solid var(--border-2)",
-                    boxShadow: "var(--shadow-popover)",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => void handleSwitchProject(null)}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
-                    style={{
-                      background: !currentWorkspace ? "var(--accent-tint)" : undefined,
-                      color: !currentWorkspace ? "var(--accent)" : "var(--text-primary)",
-                    }}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 font-medium">
-                        <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-                        <span>{msg.chat.noProjectOption}</span>
-                      </div>
-                      <div className="pl-5.5 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
-                        {msg.chat.noProjectDesc}
-                      </div>
-                    </div>
-                    {!currentWorkspace && <Check className="h-3.5 w-3.5 shrink-0" />}
-                  </button>
-
-                  {activeProjects.length > 0 && (
-                    <div className="my-1 max-h-52 overflow-y-auto pt-1" style={{ borderTop: "0.5px solid var(--divider)" }}>
-                      {activeProjects.map((ws) => {
-                        const selected = currentWorkspace?.id === ws.id;
-                        return (
-                          <button
-                            key={ws.id}
-                            type="button"
-                            onClick={() => void handleSwitchProject(ws.id)}
-                            className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
-                            style={{
-                              background: selected ? "var(--accent-tint)" : undefined,
-                              color: selected ? "var(--accent)" : "var(--text-primary)",
-                            }}
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              {ws.hostKind !== "local" ? (
-                                <Server className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                              ) : (
-                                <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                              )}
-                              <span className="truncate">{ws.name}</span>
-                            </span>
-                            {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <div className="pt-1" style={{ borderTop: "0.5px solid var(--divider)" }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenPopover(null);
-                        setAddProjectModalOpen(true);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left font-medium hover:bg-[var(--hover-bg)]"
-                      style={{ color: "var(--pi-blue-strong)" }}
-                    >
-                      <FolderPlus className="h-3.5 w-3.5" />
-                      <span>{msg.chat.addNewProject}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <span
-              className="mx-0.5 h-3 w-px shrink-0"
-              style={{ background: "var(--divider)" }}
-              aria-hidden="true"
-            />
-
-            {/* Permission Mode Selector */}
-            <div ref={permissionSlotRef} className="relative shrink-0">
-              <button
-                type="button"
-                title={msg.chat.permissionMode}
-                onClick={() => togglePopover("permission")}
-                className="macos-pill-btn flex h-6.5 items-center gap-1 px-2 text-[11.5px] font-medium hover:bg-[var(--hover-bg)]"
-                style={{
-                  background: openPopover === "permission" ? "var(--bg-surface-2)" : undefined,
-                  color: "var(--text-secondary)",
-                }}
-              >
-                <Shield className="h-3 w-3 shrink-0" style={{ color: activePermissionMeta.dot }} />
-                <span className="whitespace-nowrap">{activePermissionMeta.label}</span>
-              </button>
-
-              {openPopover === "permission" && (
-                <div
-                  className="macos-glass pic-popover-up-enter absolute bottom-8 left-0 z-30 w-64 rounded-2xl p-1.5 text-[12px]"
-                  style={{
-                    background: "var(--bg-overlay)",
-                    border: "1px solid var(--border-2)",
-                    boxShadow: "var(--shadow-popover)",
-                  }}
-                >
-                  {permissionOptions.map((opt) => {
-                    const selected = opt.value === permissionMode;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => {
-                          setOpenPopover(null);
-                          void setSessionMode({ permissionMode: opt.value });
-                          textareaRef.current?.focus();
-                        }}
-                        className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
-                        style={{
-                          background: selected ? "var(--accent-tint)" : undefined,
-                        }}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 font-medium" style={{ color: "var(--text-primary)" }}>
-                            <span className="h-2 w-2 rounded-full" style={{ background: opt.dot }} />
-                            <span>{opt.label}</span>
-                          </div>
-                          <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
-                            {opt.desc}
-                          </div>
-                        </div>
-                        {selected && (
-                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Workflow Mode Selector (Standard / Plan / Goal) */}
-            <div ref={workflowSlotRef} className="relative shrink-0">
-              <button
-                type="button"
-                title={msg.chat.workflowMode}
-                onClick={() => togglePopover("workflow")}
-                className="macos-pill-btn flex h-6.5 items-center gap-1 px-2 text-[11.5px] font-medium hover:bg-[var(--hover-bg)]"
-                style={{
-                  background:
-                    workflowMode === "plan"
-                      ? "var(--pi-blue-tint)"
-                      : workflowMode === "goal"
-                        ? "var(--accent-tint)"
-                        : openPopover === "workflow"
-                          ? "var(--bg-surface-2)"
-                          : undefined,
-                  color:
-                    workflowMode === "plan"
-                      ? "var(--pi-blue-strong)"
-                      : workflowMode === "goal"
-                        ? "var(--accent)"
-                        : "var(--text-secondary)",
-                }}
-              >
-                {workflowMode === "goal" ? (
-                  <Target className="h-3 w-3 shrink-0" />
-                ) : (
-                  <Compass className="h-3 w-3 shrink-0" />
-                )}
-                <span className="whitespace-nowrap">{activeWorkflowMeta.label}</span>
-              </button>
-
-              {openPopover === "workflow" && (
-                <div
-                  className="macos-glass pic-popover-up-enter absolute bottom-8 left-0 z-30 w-60 rounded-2xl p-1.5 text-[12px]"
-                  style={{
-                    background: "var(--bg-overlay)",
-                    border: "1px solid var(--border-2)",
-                    boxShadow: "var(--shadow-popover)",
-                  }}
-                >
-                  {workflowOptions.map((opt) => {
-                    const selected = opt.value === workflowMode;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => {
-                          setOpenPopover(null);
-                          void setSessionMode({ workflowMode: opt.value });
-                          textareaRef.current?.focus();
-                        }}
-                        className="flex w-full items-start justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
-                        style={{
-                          background: selected ? "var(--accent-tint)" : undefined,
-                        }}
-                      >
-                        <div className="min-w-0">
-                          <div className="font-medium" style={{ color: "var(--text-primary)" }}>
-                            {opt.label}
-                          </div>
-                          <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
-                            {opt.desc}
-                          </div>
-                        </div>
-                        {selected && (
-                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Right: Context Meter */}
-          <div className="flex shrink-0 items-center">
-            {activeSessionId && (
-              <ContextMeter stats={bucket?.stats} onCompact={compactActiveSession} />
-            )}
           </div>
         </div>
       </div>
