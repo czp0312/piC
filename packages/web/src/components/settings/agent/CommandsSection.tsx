@@ -1,20 +1,21 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Play, Plus, Slash, Trash2 } from "lucide-react";
 import type { CommandTemplate } from "@pic/protocol";
+import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
-import { SelectDropdown } from "../../common/SelectDropdown.js";
+import { SettingsScopeMenu } from "../SettingsScopeMenu.js";
+import { useSettingsScope } from "../useSettingsScope.js";
 
 export function CommandsSection() {
   const msg = useAppStore((s) => s.messages);
-  const workspaces = useAppStore((s) => s.workspaces);
-  const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const rpc = useAppStore((s) => s.rpc);
   const pushToast = useAppStore((s) => s.pushToast);
   const setComposerPrefill = useAppStore((s) => s.setComposerPrefill);
   const closeSettings = useAppStore((s) => s.closeSettings);
 
-  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
+  const { scopeKey, scope, selectedProject, projectDir, setScopeKey } = useSettingsScope();
+
   const [commands, setCommands] = useState<CommandTemplate[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [formError, setFormError] = useState("");
@@ -22,26 +23,30 @@ export function CommandsSection() {
   const [description, setDescription] = useState("");
   const [argumentHint, setArgumentHint] = useState("[focus]");
   const [body, setBody] = useState("Review staged changes focusing on ${1:-correctness}.");
-  const [scope, setScope] = useState<"user" | "project">("user");
 
-  async function loadCommands() {
+  const loadCommands = useCallback(async () => {
     const list = await rpc<CommandTemplate[]>("resources.listCommands", {
-      projectDir: activeWs?.hostKind === "local" ? activeWs.path : undefined,
+      projectDir,
     }).catch(() => []);
     setCommands(list);
-  }
+  }, [rpc, projectDir]);
 
   useEffect(() => {
     void loadCommands();
-  }, [activeWs?.id]);
+  }, [loadCommands]);
+
+  const scopedCommands = useMemo(
+    () => commands.filter((c) => c.scope === scope),
+    [commands, scope],
+  );
 
   async function handleSave() {
     if (!name.trim()) {
       setFormError(msg.settings.commands.errName);
       return;
     }
-    if (scope === "project" && !activeWs?.path) {
-      setFormError(msg.sidepane.noWorkspace);
+    if (scope === "project" && !projectDir) {
+      setFormError(msg.settings.personalization.selectProjectFirst);
       return;
     }
     setFormError("");
@@ -51,7 +56,7 @@ export function CommandsSection() {
       argumentHint: argumentHint.trim() || undefined,
       body,
       scope,
-      projectDir: activeWs?.path,
+      projectDir,
     });
     setName("");
     setDescription("");
@@ -60,23 +65,31 @@ export function CommandsSection() {
     await loadCommands();
   }
 
+  const scopeConfigPath = selectedProject
+    ? `${selectedProject.path}/.pi/prompts`
+    : "~/.pi/agent/prompts";
+
   return (
     <div className="space-y-4">
       <SettingsCard
-        title={msg.settings.sections.commands}
+        title={`${msg.settings.sections.commands} (${scopedCommands.length})`}
+        description={formatMsg(msg.settings.scope.targetPath, { path: scopeConfigPath })}
         actions={
-          <button
-            type="button"
-            onClick={() => {
-              setFormError("");
-              setShowCreate((v) => !v);
-            }}
-            className="macos-pill-btn flex items-center gap-1 px-3 py-1 text-[12px] font-medium"
-            style={{ background: "var(--accent)", color: "var(--accent-text)" }}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>{msg.settings.commands.newCommand}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <SettingsScopeMenu value={scopeKey} onChange={setScopeKey} size="sm" align="right" />
+            <button
+              type="button"
+              onClick={() => {
+                setFormError("");
+                setShowCreate((v) => !v);
+              }}
+              className="macos-pill-btn flex items-center gap-1 px-3 py-1 text-[12px] font-medium"
+              style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{msg.settings.commands.newCommand}</span>
+            </button>
+          </div>
         }
       >
         {showCreate && (
@@ -93,7 +106,7 @@ export function CommandsSection() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="review"
-                  className="w-full rounded-xl px-3 py-2 font-mono outline-none"
+                  className="pic-input-shell w-full rounded-xl px-3 py-2 font-mono"
                   style={{
                     background: "var(--bg-input)",
                     border: "1px solid var(--border-2)",
@@ -109,7 +122,7 @@ export function CommandsSection() {
                   value={argumentHint}
                   onChange={(e) => setArgumentHint(e.target.value)}
                   placeholder="[focus]"
-                  className="w-full rounded-xl px-3 py-2 font-mono outline-none"
+                  className="pic-input-shell w-full rounded-xl px-3 py-2 font-mono"
                   style={{
                     background: "var(--bg-input)",
                     border: "1px solid var(--border-2)",
@@ -121,14 +134,12 @@ export function CommandsSection() {
                 <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
                   {msg.settings.commands.scope}
                 </label>
-                <SelectDropdown<"user" | "project">
-                  value={scope}
-                  onChange={setScope}
-                  className="w-full"
-                  options={[
-                    { value: "user", label: msg.common.userScope, description: msg.common.userScopeDesc },
-                    { value: "project", label: msg.common.projectScope, description: msg.common.projectScopeDesc },
-                  ]}
+                <SettingsScopeMenu
+                  value={scopeKey}
+                  onChange={setScopeKey}
+                  size="md"
+                  align="right"
+                  className="w-full max-w-none"
                 />
               </div>
             </div>
@@ -141,7 +152,7 @@ export function CommandsSection() {
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder={msg.settings.commands.descPlaceholder}
-                className="w-full rounded-xl px-3 py-2 outline-none"
+                className="pic-input-shell w-full rounded-xl px-3 py-2"
                 style={{
                   background: "var(--bg-input)",
                   border: "1px solid var(--border-2)",
@@ -158,7 +169,7 @@ export function CommandsSection() {
                 rows={4}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                className="w-full rounded-xl p-3 font-mono text-[12px] outline-none"
+                className="pic-input-shell w-full rounded-xl p-3 font-mono text-[12px]"
                 style={{
                   background: "var(--bg-input)",
                   border: "1px solid var(--border-2)",
@@ -195,12 +206,12 @@ export function CommandsSection() {
         )}
 
         <div className="space-y-2">
-          {commands.length === 0 ? (
+          {scopedCommands.length === 0 ? (
             <div className="py-4 text-center text-[12px]" style={{ color: "var(--text-tertiary)" }}>
               {msg.settings.commands.empty}
             </div>
           ) : (
-            commands.map((cmd) => (
+            scopedCommands.map((cmd) => (
               <div
                 key={cmd.id}
                 className="flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-[12px]"
@@ -219,7 +230,9 @@ export function CommandsSection() {
                       className="rounded-full px-2 py-0.5 text-[10px]"
                       style={{ background: "var(--bg-overlay)", color: "var(--pi-blue-strong)" }}
                     >
-                      {cmd.scope === "project" ? msg.common.projectShort : msg.common.userShort}
+                      {cmd.scope === "project" && selectedProject
+                        ? selectedProject.name
+                        : msg.common.userShort}
                     </span>
                   </div>
                   <p className="mt-0.5 truncate" style={{ color: "var(--text-secondary)" }}>
@@ -245,7 +258,7 @@ export function CommandsSection() {
                       await rpc("resources.deleteCommand", { filePath: cmd.filePath });
                       await loadCommands();
                     }}
-                    className="rounded-full p-1.5 hover:bg-[var(--hover-bg)]"
+                    className="pic-pressable rounded-full p-1.5 hover:bg-[var(--hover-bg)]"
                     style={{ color: "var(--status-error)" }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

@@ -1,9 +1,12 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  Activity,
   AlertCircle,
   Archive,
+  ArrowUpDown,
   Box,
+  Check,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -12,9 +15,14 @@ import {
   Folder,
   FolderOpen,
   GitBranch,
+  Globe,
   Languages,
+  Layers,
+  ListChevronsDownUp,
+  ListChevronsUpDown,
   Loader2,
   MessageSquare,
+  Monitor,
   Moon,
   MoreHorizontal,
   PanelLeftClose,
@@ -24,19 +32,39 @@ import {
   PinOff,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Server,
   Settings,
+  SlidersHorizontal,
   SquarePen,
   Sun,
   Terminal,
   Trash2,
+  X,
 } from "lucide-react";
 import type { BotProfile, SessionSummary, WorkspaceEntry } from "@pic/protocol";
 import { formatMsg, type TranslationDict } from "../../i18n/index.js";
 import { useAppStore } from "../../stores/appStore.js";
 import { BotPortrait } from "../bots/BotPortrait.js";
 import { BrandPiLogo } from "../common/BrandMark.js";
+import {
+  filterWorkspaces,
+  getWorkspaceSessionsMap,
+  groupWorkspaces,
+  readCollapsedGroupIds,
+  readExpandedProjectIds,
+  readSidebarPreferences,
+  sortWorkspaces,
+  writeCollapsedGroupIds,
+  writeExpandedProjectIds,
+  writeSidebarPreferences,
+  type ProjectFilterMode,
+  type ProjectGroupMode,
+  type ProjectSortMode,
+  type SidebarPreferences,
+  type WorkspaceGroupKind,
+} from "./sidebarPreferences.js";
 
 interface ProjectMenuState {
   workspace: WorkspaceEntry;
@@ -51,6 +79,16 @@ interface SessionMenuState {
   top: number;
   left: number;
 }
+
+const GROUP_ICONS: Record<WorkspaceGroupKind, typeof Folder> = {
+  local: Monitor,
+  wsl: Terminal,
+  ssh: Server,
+  docker: Box,
+  running: Activity,
+  recent: Clock,
+  idle: Folder,
+};
 
 const SessionRow = memo(function SessionRow({
   sess,
@@ -214,10 +252,17 @@ export function Sidebar() {
   const rpc = useAppStore((s) => s.rpc);
   const refreshAll = useAppStore((s) => s.refreshAll);
 
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [prefs, setPrefs] = useState<SidebarPreferences>(readSidebarPreferences);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(readExpandedProjectIds);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(
+    readCollapsedGroupIds,
+  );
   const [testingDeviceIds, setTestingDeviceIds] = useState<Record<string, boolean>>({});
   const [projectMenu, setProjectMenu] = useState<ProjectMenuState | null>(null);
   const [sessionMenu, setSessionMenu] = useState<SessionMenuState | null>(null);
+  const [projectsViewMenu, setProjectsViewMenu] = useState<{ top: number; left: number } | null>(
+    null,
+  );
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renamingWorkspaceId, setRenamingWorkspaceId] = useState<string | null>(null);
   const [wsNameDraft, setWsNameDraft] = useState("");
@@ -225,9 +270,19 @@ export function Sidebar() {
 
   const projectMenuRef = useRef<HTMLDivElement>(null);
   const sessionMenuRef = useRef<HTMLDivElement>(null);
+  const projectsViewMenuRef = useRef<HTMLDivElement>(null);
+  const projectsViewBtnRef = useRef<HTMLButtonElement>(null);
+
+  const updatePrefs = (patch: Partial<SidebarPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      writeSidebarPreferences(next);
+      return next;
+    });
+  };
 
   useEffect(() => {
-    if (!projectMenu && !sessionMenu) return;
+    if (!projectMenu && !sessionMenu && !projectsViewMenu) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (projectMenu && projectMenuRef.current && !projectMenuRef.current.contains(target)) {
@@ -237,11 +292,20 @@ export function Sidebar() {
         setSessionMenu(null);
         setConfirmDeleteSessId(null);
       }
+      if (
+        projectsViewMenu &&
+        projectsViewMenuRef.current &&
+        !projectsViewMenuRef.current.contains(target) &&
+        !projectsViewBtnRef.current?.contains(target)
+      ) {
+        setProjectsViewMenu(null);
+      }
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
         setProjectMenu(null);
         setSessionMenu(null);
+        setProjectsViewMenu(null);
         setConfirmDeleteSessId(null);
       }
     };
@@ -251,10 +315,22 @@ export function Sidebar() {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [projectMenu, sessionMenu]);
+  }, [projectMenu, sessionMenu, projectsViewMenu]);
 
   const toggleExpand = (id: string) => {
-    setExpandedIds((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
+    setExpandedIds((prev) => {
+      const next = { ...prev, [id]: !(prev[id] ?? true) };
+      writeExpandedProjectIds(next);
+      return next;
+    });
+  };
+
+  const toggleGroupCollapsed = (groupId: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [groupId]: !(prev[groupId] ?? false) };
+      writeCollapsedGroupIds(next);
+      return next;
+    });
   };
 
   async function handleTogglePin(ws: WorkspaceEntry) {
@@ -280,34 +356,84 @@ export function Sidebar() {
   const botsEnabled = appSettings.builtinPlugins?.["pic-bots"] !== false;
   const activeTaskCount = scheduledTasks.filter((t) => t.enabled).length;
 
-  const activeWorkspaces = workspaces.filter((w) => !w.archived);
-  const workspacePathSet = new Set(
-    workspaces.map((w) => w.path.replace(/\\/g, "/").toLowerCase()),
+  const activeWorkspaces = useMemo(
+    () => workspaces.filter((w) => !w.archived),
+    [workspaces],
+  );
+  const workspacePathSet = useMemo(
+    () => new Set(workspaces.map((w) => w.path.replace(/\\/g, "/").toLowerCase())),
+    [workspaces],
   );
 
-  const getSessionsForWorkspace = (ws: WorkspaceEntry): SessionSummary[] => {
-    const normWs = ws.path.replace(/\\/g, "/").toLowerCase();
-    return sessions.filter((s) => {
-      if (s.archived || s.botId) return false;
-      if (s.workspaceId === ws.id) return true;
-      const normCwd = (s.cwd || "").replace(/\\/g, "/").toLowerCase();
-      return normCwd && normCwd === normWs;
-    });
+  const sessionsByWs = useMemo(
+    () => getWorkspaceSessionsMap(activeWorkspaces, sessions),
+    [activeWorkspaces, sessions],
+  );
+
+  const getSessionsForWorkspace = (ws: WorkspaceEntry): SessionSummary[] =>
+    sessionsByWs.get(ws.id) ?? [];
+
+  const scratchpadSessions = useMemo(
+    () =>
+      sessions.filter((s) => {
+        if (s.archived || s.botId) return false;
+        if (s.isScratchpad) return true;
+        if (s.workspaceId && workspaces.some((w) => w.id === s.workspaceId)) return false;
+        const normCwd = (s.cwd || "").replace(/\\/g, "/").toLowerCase();
+        return !normCwd || !workspacePathSet.has(normCwd);
+      }),
+    [sessions, workspaces, workspacePathSet],
+  );
+
+  const filteredActiveWorkspaces = useMemo(
+    () => filterWorkspaces(activeWorkspaces, prefs.projectFilter, sessionsByWs),
+    [activeWorkspaces, prefs.projectFilter, sessionsByWs],
+  );
+
+  const sortedWorkspaces = useMemo(
+    () => sortWorkspaces(filteredActiveWorkspaces, prefs.projectSort, sessionsByWs),
+    [filteredActiveWorkspaces, prefs.projectSort, sessionsByWs],
+  );
+
+  const pinnedProjects = useMemo(
+    () => sortedWorkspaces.filter((w) => w.pinned),
+    [sortedWorkspaces],
+  );
+  const unpinnedProjects = useMemo(
+    () => sortedWorkspaces.filter((w) => !w.pinned),
+    [sortedWorkspaces],
+  );
+  const projectGroups = useMemo(
+    () => groupWorkspaces(unpinnedProjects, prefs.projectGroup, sessionsByWs),
+    [unpinnedProjects, prefs.projectGroup, sessionsByWs],
+  );
+
+  const hasAnyExpanded = useMemo(
+    () => sortedWorkspaces.some((w) => expandedIds[w.id] ?? true),
+    [sortedWorkspaces, expandedIds],
+  );
+  const hasCustomProjectView =
+    prefs.projectFilter !== "all" ||
+    prefs.projectGroup !== "none" ||
+    prefs.projectSort !== "recent";
+
+  const handleToggleExpandAll = () => {
+    const nextVal = !hasAnyExpanded;
+    const next: Record<string, boolean> = { ...expandedIds };
+    for (const w of activeWorkspaces) {
+      next[w.id] = nextVal;
+    }
+    setExpandedIds(next);
+    writeExpandedProjectIds(next);
+    if (nextVal && prefs.projectGroup !== "none") {
+      setCollapsedGroups({});
+      writeCollapsedGroupIds({});
+    }
   };
-
-  const scratchpadSessions = sessions.filter((s) => {
-    if (s.archived || s.botId) return false;
-    if (s.isScratchpad) return true;
-    if (s.workspaceId && workspaces.some((w) => w.id === s.workspaceId)) return false;
-    const normCwd = (s.cwd || "").replace(/\\/g, "/").toLowerCase();
-    return !normCwd || !workspacePathSet.has(normCwd);
-  });
-
-  const pinnedProjects = activeWorkspaces.filter((w) => w.pinned);
-  const unpinnedProjects = activeWorkspaces.filter((w) => !w.pinned);
 
   const openProjectContextMenu = (ws: WorkspaceEntry, x: number, y: number) => {
     setSessionMenu(null);
+    setProjectsViewMenu(null);
     const menuWidth = 188;
     const left = Math.min(x, window.innerWidth - menuWidth - 12);
     const top = Math.min(y, window.innerHeight - 250);
@@ -322,6 +448,7 @@ export function Sidebar() {
     y: number,
   ) => {
     setProjectMenu(null);
+    setProjectsViewMenu(null);
     setConfirmDeleteSessId(null);
     const menuWidth = 196;
     const left = Math.min(x, window.innerWidth - menuWidth - 12);
@@ -792,30 +919,53 @@ export function Sidebar() {
 
         {(scratchpadSessions.length > 0 || noProjectMode) && (
           <div className="mb-2.5">
-            <div className="flex items-center justify-between px-2 py-1">
+            <div className="flex items-center justify-between px-1.5 py-1">
               <button
                 type="button"
-                title={msg.sidebar.scratchpadDesc}
-                onClick={() => selectWorkspace(null)}
-                className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold tracking-wide"
+                title={
+                  prefs.scratchpadCollapsed
+                    ? msg.sidebar.expandQuickChat
+                    : msg.sidebar.collapseQuickChat
+                }
+                aria-expanded={!prefs.scratchpadCollapsed}
+                onClick={() => updatePrefs({ scratchpadCollapsed: !prefs.scratchpadCollapsed })}
+                className="flex min-w-0 flex-1 items-center gap-1 rounded-lg px-1 py-0.5 text-[11px] font-semibold tracking-wide transition-colors hover:bg-[var(--hover-bg)]"
                 style={{ color: noProjectMode ? "var(--accent)" : "var(--text-tertiary)" }}
               >
+                {prefs.scratchpadCollapsed ? (
+                  <ChevronRight className="h-3 w-3 shrink-0" />
+                ) : (
+                  <ChevronDown className="h-3 w-3 shrink-0" />
+                )}
                 <MessageSquare className="h-3 w-3 shrink-0" />
                 <span className="truncate">{msg.sidebar.scratchpad}</span>
+                {scratchpadSessions.length > 0 && (
+                  <span
+                    className="rounded-full px-1.5 py-0 text-[10px] font-medium tabular-nums"
+                    style={{ background: "var(--bg-surface-2)", color: "var(--text-tertiary)" }}
+                  >
+                    {scratchpadSessions.length}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
                 title={msg.sidebar.newScratchpadSession}
-                onClick={() => void createNewSession(null)}
-                className="flex h-6 w-6 items-center justify-center rounded-lg hover:bg-[var(--hover-bg)]"
+                onClick={() => {
+                  updatePrefs({ scratchpadCollapsed: false });
+                  void createNewSession(null);
+                }}
+                className="pic-pressable flex h-6 w-6 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--hover-bg)]"
                 style={{ color: "var(--text-secondary)" }}
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
             </div>
-            <div className="ml-2 flex flex-col gap-0.5 pl-2" style={{ borderLeft: "1px solid var(--divider)" }}>
-              {scratchpadSessions.slice(0, 10).map((sess) => renderSessionItem(sess, undefined, true))}
-            </div>
+            {!prefs.scratchpadCollapsed && (
+              <div className="ml-2 mt-0.5 flex flex-col gap-0.5 pl-2" style={{ borderLeft: "1px solid var(--divider)" }}>
+                {scratchpadSessions.slice(0, 10).map((sess) => renderSessionItem(sess, undefined, true))}
+              </div>
+            )}
           </div>
         )}
 
@@ -828,20 +978,114 @@ export function Sidebar() {
           </div>
         )}
 
-        <div className="flex items-center justify-between px-2 py-1">
-          <span className="text-[11px] font-semibold tracking-wide" style={{ color: "var(--text-tertiary)" }}>
-            {msg.sidebar.projects}
-          </span>
-          <button
-            type="button"
-            title={msg.sidebar.addProject}
-            onClick={() => setAddProjectModalOpen(true)}
-            className="flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--hover-bg)]"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            <Plus className="h-4 w-4" />
-          </button>
+        <div className="flex items-center justify-between gap-1 px-2 py-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[11px] font-semibold tracking-wide" style={{ color: "var(--text-tertiary)" }}>
+              {msg.sidebar.projects}
+            </span>
+            {activeWorkspaces.length > 0 && (
+              <span
+                className="rounded-full px-1.5 py-0 text-[10px] font-medium tabular-nums"
+                style={{ background: "var(--bg-surface-2)", color: "var(--text-tertiary)" }}
+              >
+                {prefs.projectFilter === "all"
+                  ? activeWorkspaces.length
+                  : `${sortedWorkspaces.length}/${activeWorkspaces.length}`}
+              </span>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              disabled={sortedWorkspaces.length === 0}
+              title={
+                hasAnyExpanded
+                  ? msg.sidebar.collapseAllProjects
+                  : msg.sidebar.expandAllProjects
+              }
+              onClick={handleToggleExpandAll}
+              className="pic-pressable flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--hover-bg)] disabled:opacity-40"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {hasAnyExpanded ? (
+                <ListChevronsDownUp className="h-3.5 w-3.5" />
+              ) : (
+                <ListChevronsUpDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            <button
+              ref={projectsViewBtnRef}
+              type="button"
+              title={msg.sidebar.projectViewOptions}
+              aria-expanded={Boolean(projectsViewMenu)}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (projectsViewMenu) {
+                  setProjectsViewMenu(null);
+                  return;
+                }
+                setProjectMenu(null);
+                setSessionMenu(null);
+                const rect = e.currentTarget.getBoundingClientRect();
+                const menuWidth = 224;
+                const menuHeight = 360;
+                const left = Math.min(Math.max(8, rect.left), window.innerWidth - menuWidth - 12);
+                const top = Math.min(rect.bottom + 6, Math.max(8, window.innerHeight - menuHeight));
+                setProjectsViewMenu({ top, left });
+              }}
+              className="pic-pressable relative flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--hover-bg)]"
+              style={{
+                color: hasCustomProjectView || projectsViewMenu ? "var(--accent)" : "var(--text-secondary)",
+                background: projectsViewMenu ? "var(--hover-bg)" : undefined,
+              }}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              {hasCustomProjectView && (
+                <span
+                  className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full"
+                  style={{ background: "var(--accent)" }}
+                />
+              )}
+            </button>
+
+            <button
+              type="button"
+              title={msg.sidebar.addProject}
+              onClick={() => setAddProjectModalOpen(true)}
+              className="pic-pressable flex h-6 w-6 items-center justify-center rounded-lg transition-colors hover:bg-[var(--hover-bg)]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
+
+        {prefs.projectFilter !== "all" && (
+          <div className="mb-1.5 flex items-center justify-between gap-2 px-2">
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium"
+              style={{ background: "var(--accent-tint)", color: "var(--accent)" }}
+            >
+              <span>
+                {prefs.projectFilter === "local"
+                  ? msg.sidebar.filterLocal
+                  : prefs.projectFilter === "remote"
+                    ? msg.sidebar.filterRemote
+                    : msg.sidebar.filterActive}
+              </span>
+              <button
+                type="button"
+                title={msg.sidebar.clearFilter}
+                onClick={() => updatePrefs({ projectFilter: "all" })}
+                className="rounded-full p-0.5 hover:bg-[var(--bg-overlay)]"
+              >
+                <X className="h-2.5 w-2.5" />
+              </button>
+            </span>
+          </div>
+        )}
 
         {activeWorkspaces.length === 0 ? (
           <button
@@ -852,8 +1096,59 @@ export function Sidebar() {
           >
             {msg.sidebar.noProjects}
           </button>
-        ) : (
+        ) : sortedWorkspaces.length === 0 ? (
+          <div
+            className="mx-1 mt-1 flex flex-col items-center gap-2 rounded-2xl p-3.5 text-center text-[11.5px]"
+            style={{ border: "1px dashed var(--border-2)", color: "var(--text-tertiary)" }}
+          >
+            <span>{msg.sidebar.noMatchingProjects}</span>
+            <button
+              type="button"
+              onClick={() => updatePrefs({ projectFilter: "all" })}
+              className="macos-pill-btn px-2.5 py-1 text-[11px] font-medium hover:bg-[var(--hover-bg)]"
+              style={{ border: "1px solid var(--border-2)", color: "var(--text-primary)" }}
+            >
+              {msg.sidebar.clearFilter}
+            </button>
+          </div>
+        ) : prefs.projectGroup === "none" ? (
           unpinnedProjects.map(renderProjectNode)
+        ) : (
+          <div className="space-y-1.5">
+            {projectGroups.map((bucket) => {
+              const isGroupCollapsed = collapsedGroups[bucket.id] ?? false;
+              const GroupIcon = GROUP_ICONS[bucket.kind];
+              return (
+                <div key={bucket.id}>
+                  <button
+                    type="button"
+                    onClick={() => toggleGroupCollapsed(bucket.id)}
+                    className="flex h-6.5 w-full items-center gap-1.5 rounded-lg px-2 text-left text-[11px] font-medium transition-colors hover:bg-[var(--hover-bg)]"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    {isGroupCollapsed ? (
+                      <ChevronRight className="h-3 w-3 shrink-0" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3 shrink-0" />
+                    )}
+                    <GroupIcon className="h-3 w-3 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">
+                      {msg.sidebar.groupNames[bucket.kind]}
+                    </span>
+                    <span
+                      className="rounded-full px-1.5 py-0 text-[10px] tabular-nums"
+                      style={{ background: "var(--bg-surface-2)" }}
+                    >
+                      {bucket.workspaces.length}
+                    </span>
+                  </button>
+                  {!isGroupCollapsed && (
+                    <div className="mt-0.5 pl-1">{bucket.workspaces.map(renderProjectNode)}</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
 
@@ -919,6 +1214,155 @@ export function Sidebar() {
           </button>
         </div>
       </div>
+
+      {/* Portal Sort, Group & Filter Menu for Projects (ZCode & Paseo style) */}
+      {projectsViewMenu &&
+        createPortal(
+          <div
+            ref={projectsViewMenuRef}
+            className="macos-glass pic-popover-enter fixed z-50 w-56 rounded-2xl p-1.5 text-[12px]"
+            style={{
+              top: projectsViewMenu.top,
+              left: projectsViewMenu.left,
+              background: "var(--bg-overlay)",
+              border: "1px solid var(--border-2)",
+              boxShadow: "var(--shadow-popover)",
+            }}
+          >
+            <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-tertiary)" }}>
+              {msg.sidebar.sortLabel}
+            </div>
+            {(
+              [
+                { value: "recent", label: msg.sidebar.sortRecent, icon: Clock },
+                { value: "name", label: msg.sidebar.sortName, icon: ArrowUpDown },
+                { value: "sessions", label: msg.sidebar.sortSessions, icon: MessageSquare },
+              ] as ReadonlyArray<{ value: ProjectSortMode; label: string; icon: typeof Clock }>
+            ).map((opt) => {
+              const Icon = opt.icon;
+              const selected = prefs.projectSort === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    updatePrefs({ projectSort: opt.value });
+                    setProjectsViewMenu(null);
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--hover-bg)]"
+                  style={{
+                    background: selected ? "var(--accent-tint)" : undefined,
+                    color: selected ? "var(--accent)" : "var(--text-primary)",
+                  }}
+                >
+                  <span className="flex items-center gap-2">
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{opt.label}</span>
+                  </span>
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                </button>
+              );
+            })}
+
+            <div className="my-1.5" style={{ borderTop: "0.5px solid var(--divider)" }} />
+
+            <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-tertiary)" }}>
+              {msg.sidebar.groupLabel}
+            </div>
+            {(
+              [
+                { value: "none", label: msg.sidebar.groupNone, icon: Folder },
+                { value: "host", label: msg.sidebar.groupHost, icon: Server },
+                { value: "activity", label: msg.sidebar.groupActivity, icon: Activity },
+              ] as ReadonlyArray<{ value: ProjectGroupMode; label: string; icon: typeof Folder }>
+            ).map((opt) => {
+              const Icon = opt.icon;
+              const selected = prefs.projectGroup === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    updatePrefs({ projectGroup: opt.value });
+                    setProjectsViewMenu(null);
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--hover-bg)]"
+                  style={{
+                    background: selected ? "var(--accent-tint)" : undefined,
+                    color: selected ? "var(--accent)" : "var(--text-primary)",
+                  }}
+                >
+                  <span className="flex items-center gap-2">
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{opt.label}</span>
+                  </span>
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                </button>
+              );
+            })}
+
+            <div className="my-1.5" style={{ borderTop: "0.5px solid var(--divider)" }} />
+
+            <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-tertiary)" }}>
+              {msg.sidebar.filterLabel}
+            </div>
+            {(
+              [
+                { value: "all", label: msg.sidebar.filterAll, icon: Layers },
+                { value: "local", label: msg.sidebar.filterLocal, icon: Monitor },
+                { value: "remote", label: msg.sidebar.filterRemote, icon: Globe },
+                { value: "active", label: msg.sidebar.filterActive, icon: MessageSquare },
+              ] as ReadonlyArray<{ value: ProjectFilterMode; label: string; icon: typeof Layers }>
+            ).map((opt) => {
+              const Icon = opt.icon;
+              const selected = prefs.projectFilter === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    updatePrefs({ projectFilter: opt.value });
+                    setProjectsViewMenu(null);
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--hover-bg)]"
+                  style={{
+                    background: selected ? "var(--accent-tint)" : undefined,
+                    color: selected ? "var(--accent)" : "var(--text-primary)",
+                  }}
+                >
+                  <span className="flex items-center gap-2">
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{opt.label}</span>
+                  </span>
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                </button>
+              );
+            })}
+
+            {hasCustomProjectView && (
+              <>
+                <div className="my-1.5" style={{ borderTop: "0.5px solid var(--divider)" }} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    updatePrefs({
+                      projectSort: "recent",
+                      projectGroup: "none",
+                      projectFilter: "all",
+                    });
+                    setProjectsViewMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--hover-bg)]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>{msg.sidebar.resetView}</span>
+                </button>
+              </>
+            )}
+          </div>,
+          document.body,
+        )}
 
       {/* Portal Overflow / Context Menu for Chats (ZCode style) */}
       {sessionMenu &&

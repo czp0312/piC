@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Database,
   Download,
@@ -19,6 +19,8 @@ import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, ToggleSwitch } from "../../common/BrandMark.js";
 import { SegmentedControl } from "../../common/SegmentedControl.js";
 import { SelectDropdown } from "../../common/SelectDropdown.js";
+import { SettingsScopeMenu } from "../SettingsScopeMenu.js";
+import { useSettingsScope } from "../useSettingsScope.js";
 
 interface RuntimeMcpServer {
   name: string;
@@ -33,14 +35,11 @@ export function McpSection() {
   const msg = useAppStore((s) => s.messages);
   const appSettings = useAppStore((s) => s.appSettings);
   const updateAppSettings = useAppStore((s) => s.updateAppSettings);
-  const workspaces = useAppStore((s) => s.workspaces);
-  const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const rpc = useAppStore((s) => s.rpc);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
+  const { scopeKey, scope, selectedProject, projectDir, setScopeKey } = useSettingsScope();
   const [tab, setTab] = useState<"configured" | "marketplace">("configured");
-  const [scope, setScope] = useState<"user" | "project">("user");
   const [servers, setServers] = useState<Record<string, McpServerConfig>>({});
   const [runtimeMap, setRuntimeMap] = useState<Record<string, RuntimeMcpServer>>({});
   const [loadingRuntime, setLoadingRuntime] = useState(false);
@@ -82,8 +81,7 @@ export function McpSection() {
 
   const sources = appSettings.mcpMarketSources ?? [];
 
-  async function loadConfig() {
-    const projectDir = scope === "project" ? activeWs?.path : undefined;
+  const loadConfig = useCallback(async () => {
     if (scope === "project" && !projectDir) {
       setServers({});
       return;
@@ -93,13 +91,13 @@ export function McpSection() {
       projectDir,
     }).catch(() => ({ mcpServers: {} }));
     setServers(cfg.mcpServers ?? {});
-  }
+  }, [rpc, scope, projectDir]);
 
-  async function probeRuntime() {
+  const probeRuntime = useCallback(async () => {
     setLoadingRuntime(true);
     try {
       const rt = await rpc<{ servers: RuntimeMcpServer[] }>("mcp.listRuntime", {
-        projectDir: activeWs?.hostKind === "local" ? activeWs.path : undefined,
+        projectDir,
       }).catch(() => ({ servers: [] }));
       const next: Record<string, RuntimeMcpServer> = {};
       for (const s of rt.servers) next[s.name] = s;
@@ -107,11 +105,12 @@ export function McpSection() {
     } finally {
       setLoadingRuntime(false);
     }
-  }
+  }, [rpc, projectDir]);
 
   useEffect(() => {
     void loadConfig();
-  }, [scope, activeWs?.id]);
+    void probeRuntime();
+  }, [loadConfig, probeRuntime]);
 
   async function loadMarketplace(forceRefresh = false) {
     setLoadingMarket(true);
@@ -128,7 +127,7 @@ export function McpSection() {
           category: marketCat,
           sort: marketSort,
           forceRefresh,
-          projectDir: activeWs?.hostKind === "local" ? activeWs.path : undefined,
+          projectDir,
         },
         25_000,
       );
@@ -146,11 +145,7 @@ export function McpSection() {
     if (tab === "marketplace") {
       void loadMarketplace(false);
     }
-  }, [tab, marketCat, marketSort, appSettings.mcpMarketSources]);
-
-  useEffect(() => {
-    void probeRuntime();
-  }, []);
+  }, [tab, marketCat, marketSort, appSettings.mcpMarketSources, scope, projectDir]);
 
   async function handleToggleSource(id: string, enabled: boolean) {
     const next = sources.map((s) => (s.id === id ? { ...s, enabled } : s));
@@ -187,8 +182,8 @@ export function McpSection() {
   }
 
   async function handleInstallFromMarket(srv: MarketplaceMcpServer) {
-    if (scope === "project" && !activeWs?.path) {
-      pushToast(msg.sidepane.noWorkspace, "error");
+    if (scope === "project" && !projectDir) {
+      pushToast(msg.settings.personalization.selectProjectFirst, "error");
       return;
     }
     setBusyMarketId(srv.id);
@@ -197,7 +192,7 @@ export function McpSection() {
       await rpc("mcp.installFromMarket", {
         server: srv,
         scope,
-        projectDir: scope === "project" ? activeWs?.path : undefined,
+        projectDir,
         inputValues: values,
       });
       pushToast(formatMsg(msg.settings.mcp.installedMarketToast, { name: srv.name }), "info");
@@ -215,15 +210,15 @@ export function McpSection() {
     await rpc("mcp.saveConfig", {
       scope,
       mcpServers: next,
-      projectDir: scope === "project" ? activeWs?.path : undefined,
+      projectDir,
     });
     setServers(next);
     pushToast(msg.common.saved, "info");
   }
 
   async function handleAddServer() {
-    if (scope === "project" && !activeWs?.path) {
-      setFormError(msg.sidepane.noWorkspace);
+    if (scope === "project" && !projectDir) {
+      setFormError(msg.settings.personalization.selectProjectFirst);
       return;
     }
     const clean = name.trim();
@@ -296,17 +291,7 @@ export function McpSection() {
           ]}
         />
 
-        <SelectDropdown<"user" | "project">
-          value={scope}
-          onChange={setScope}
-          size="sm"
-          align="right"
-          className="w-36"
-          options={[
-            { value: "user", label: msg.common.userScope, description: msg.common.userScopeDesc },
-            { value: "project", label: msg.common.projectScope, description: msg.common.projectScopeDesc },
-          ]}
-        />
+        <SettingsScopeMenu value={scopeKey} onChange={setScopeKey} size="sm" align="right" />
       </div>
 
       {tab === "marketplace" ? (
@@ -539,6 +524,7 @@ export function McpSection() {
                     const busy = busyMarketId === srv.id;
                     const hasInputs = Boolean(srv.inputs && srv.inputs.length > 0);
                     const isConfiguring = configuringServerId === srv.id;
+                    const isInstalledInScope = Boolean(servers[srv.id] || servers[srv.name]);
                     return (
                       <div
                         key={srv.id}
@@ -662,7 +648,7 @@ export function McpSection() {
                             {!isConfiguring && (
                               <button
                                 type="button"
-                                disabled={busy || Boolean(srv.installed)}
+                                disabled={busy || isInstalledInScope}
                                 onClick={() => {
                                   if (hasInputs) {
                                     setConfiguringServerId(srv.id);
@@ -672,18 +658,18 @@ export function McpSection() {
                                 }}
                                 className="macos-pill-btn flex items-center gap-1 px-3 py-1 font-medium disabled:opacity-60"
                                 style={{
-                                  background: srv.installed ? "var(--bg-overlay)" : "var(--accent)",
-                                  color: srv.installed ? "var(--text-secondary)" : "var(--accent-text)",
-                                  border: srv.installed ? "1px solid var(--border-2)" : undefined,
+                                  background: isInstalledInScope ? "var(--bg-overlay)" : "var(--accent)",
+                                  color: isInstalledInScope ? "var(--text-secondary)" : "var(--accent-text)",
+                                  border: isInstalledInScope ? "1px solid var(--border-2)" : undefined,
                                 }}
                               >
                                 {busy ? (
                                   <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : !srv.installed ? (
+                                ) : !isInstalledInScope ? (
                                   <Download className="h-3 w-3" />
                                 ) : null}
                                 <span>
-                                  {srv.installed
+                                  {isInstalledInScope
                                     ? msg.settings.mcp.installed
                                     : hasInputs
                                       ? msg.settings.mcp.configureInstall
@@ -718,6 +704,11 @@ export function McpSection() {
         <div key="configured" className="pic-view-enter">
           <SettingsCard
             title={msg.settings.sections.mcp}
+            description={formatMsg(msg.settings.scope.targetPath, {
+              path: selectedProject
+                ? `${selectedProject.path}/.pi/mcp.json`
+                : "~/.pi/agent/mcp.json",
+            })}
             actions={
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1019,7 +1010,7 @@ export function McpSection() {
                                     action: "login",
                                     server: srvName,
                                     local: scope === "project",
-                                    projectDir: activeWs?.path,
+                                    projectDir,
                                   });
                                   await probeRuntime();
                                 }}
@@ -1035,7 +1026,7 @@ export function McpSection() {
                                     action: "logout",
                                     server: srvName,
                                     local: scope === "project",
-                                    projectDir: activeWs?.path,
+                                    projectDir,
                                   });
                                   await probeRuntime();
                                 }}

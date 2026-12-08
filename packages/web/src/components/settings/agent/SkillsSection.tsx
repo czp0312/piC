@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Database,
   Download,
@@ -18,6 +18,8 @@ import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, SettingsRow, ToggleSwitch } from "../../common/BrandMark.js";
 import { SegmentedControl } from "../../common/SegmentedControl.js";
 import { SelectDropdown } from "../../common/SelectDropdown.js";
+import { SettingsScopeMenu } from "../SettingsScopeMenu.js";
+import { useSettingsScope } from "../useSettingsScope.js";
 
 const PAGE_SIZE = 48;
 
@@ -27,14 +29,12 @@ export function SkillsSection() {
   const updatePiSettings = useAppStore((s) => s.updatePiSettings);
   const appSettings = useAppStore((s) => s.appSettings);
   const updateAppSettings = useAppStore((s) => s.updateAppSettings);
-  const workspaces = useAppStore((s) => s.workspaces);
-  const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const rpc = useAppStore((s) => s.rpc);
   const pushToast = useAppStore((s) => s.pushToast);
   const setComposerPrefill = useAppStore((s) => s.setComposerPrefill);
   const closeSettings = useAppStore((s) => s.closeSettings);
 
-  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
+  const { scopeKey, scope, selectedProject, projectDir, setScopeKey } = useSettingsScope();
   const [tab, setTab] = useState<"installed" | "marketplace">("installed");
   const [skills, setSkills] = useState<SkillEntry[]>([]);
   const [showCreate, setShowCreate] = useState(false);
@@ -42,7 +42,6 @@ export function SkillsSection() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [body, setBody] = useState("# Instructions\n\nDescribe when and how to run this skill.");
-  const [scope, setScope] = useState<"user" | "project">("user");
 
   // Marketplace state
   const [marketQuery, setMarketQuery] = useState("");
@@ -63,12 +62,12 @@ export function SkillsSection() {
 
   const sources = appSettings.skillMarketSources ?? [];
 
-  async function loadSkills() {
+  const loadSkills = useCallback(async () => {
     const list = await rpc<SkillEntry[]>("resources.listSkills", {
-      projectDir: activeWs?.hostKind === "local" ? activeWs.path : undefined,
+      projectDir,
     }).catch(() => []);
     setSkills(list);
-  }
+  }, [rpc, projectDir]);
 
   async function loadMarketplace(forceRefresh = false) {
     setLoadingMarket(true);
@@ -85,7 +84,7 @@ export function SkillsSection() {
           category: marketCat,
           sort: marketSort,
           forceRefresh,
-          projectDir: activeWs?.hostKind === "local" ? activeWs.path : undefined,
+          projectDir,
         },
         25_000,
       );
@@ -101,13 +100,21 @@ export function SkillsSection() {
 
   useEffect(() => {
     void loadSkills();
-  }, [activeWs?.id]);
+  }, [scope, loadSkills]);
 
   useEffect(() => {
     if (tab === "marketplace") {
       void loadMarketplace(false);
     }
-  }, [tab, marketCat, marketSort, appSettings.skillMarketSources]);
+  }, [tab, marketCat, marketSort, appSettings.skillMarketSources, scope, projectDir]);
+
+  const scopedSkills = useMemo(
+    () =>
+      scope === "user"
+        ? skills.filter((s) => s.scope === "user" || s.scope === "agents")
+        : skills.filter((s) => s.scope === "project"),
+    [skills, scope],
+  );
 
   async function handleToggleSource(id: string, enabled: boolean) {
     const next = sources.map((s) => (s.id === id ? { ...s, enabled } : s));
@@ -148,8 +155,8 @@ export function SkillsSection() {
       setFormError(msg.settings.skills.errName);
       return;
     }
-    if (scope === "project" && !activeWs?.path) {
-      setFormError(msg.sidepane.noWorkspace);
+    if (scope === "project" && !projectDir) {
+      setFormError(msg.settings.personalization.selectProjectFirst);
       return;
     }
     setFormError("");
@@ -158,7 +165,7 @@ export function SkillsSection() {
       description: description.trim() || msg.settings.skills.defaultDesc,
       body,
       scope,
-      projectDir: activeWs?.path,
+      projectDir,
     });
     setShowCreate(false);
     setName("");
@@ -168,8 +175,8 @@ export function SkillsSection() {
   }
 
   async function handleInstallFromMarket(sk: MarketplaceSkill) {
-    if (scope === "project" && !activeWs?.path) {
-      pushToast(msg.sidepane.noWorkspace, "error");
+    if (scope === "project" && !projectDir) {
+      pushToast(msg.settings.personalization.selectProjectFirst, "error");
       return;
     }
     setBusySkillId(sk.id);
@@ -183,7 +190,7 @@ export function SkillsSection() {
           name: sk.name,
           description: sk.description,
           scope,
-          projectDir: scope === "project" ? activeWs?.path : undefined,
+          projectDir,
         },
         20_000,
       );
@@ -199,6 +206,13 @@ export function SkillsSection() {
 
   const visibleSkills = marketSkills.slice(0, visibleCount);
   const remainingCount = Math.max(0, marketSkills.length - visibleCount);
+  const installedSkillNames = useMemo(
+    () => new Set(scopedSkills.map((s) => s.name)),
+    [scopedSkills],
+  );
+  const scopeConfigPath = selectedProject
+    ? `${selectedProject.path}/.pi/skills`
+    : "~/.pi/agent/skills";
 
   return (
     <div className="space-y-4">
@@ -207,22 +221,12 @@ export function SkillsSection() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: "installed", label: `${msg.settings.skills.installedTab} (${skills.length})` },
+            { value: "installed", label: `${msg.settings.skills.installedTab} (${scopedSkills.length})` },
             { value: "marketplace", label: msg.settings.skills.marketplaceTab },
           ]}
         />
 
-        <SelectDropdown<"user" | "project">
-          value={scope}
-          onChange={setScope}
-          size="sm"
-          align="right"
-          className="w-36"
-          options={[
-            { value: "user", label: msg.common.userScope, description: msg.common.userScopeDesc },
-            { value: "project", label: msg.common.projectScope, description: msg.common.projectScopeDesc },
-          ]}
-        />
+        <SettingsScopeMenu value={scopeKey} onChange={setScopeKey} size="sm" align="right" />
       </div>
 
       {tab === "installed" ? (
@@ -237,7 +241,8 @@ export function SkillsSection() {
           </SettingsCard>
 
           <SettingsCard
-            title={`${msg.settings.skills.discoveredTitle} (${skills.length})`}
+            title={`${msg.settings.skills.discoveredTitle} (${scopedSkills.length})`}
+            description={formatMsg(msg.settings.scope.targetPath, { path: scopeConfigPath })}
             actions={
               <button
                 type="button"
@@ -279,14 +284,12 @@ export function SkillsSection() {
                     <label className="mb-1 block font-medium" style={{ color: "var(--text-secondary)" }}>
                       {msg.settings.skills.scope}
                     </label>
-                    <SelectDropdown<"user" | "project">
-                      value={scope}
-                      onChange={setScope}
-                      className="w-full"
-                      options={[
-                        { value: "user", label: msg.common.userScope, description: msg.common.userScopeDesc },
-                        { value: "project", label: msg.common.projectScope, description: msg.common.projectScopeDesc },
-                      ]}
+                    <SettingsScopeMenu
+                      value={scopeKey}
+                      onChange={setScopeKey}
+                      size="md"
+                      align="right"
+                      className="w-full max-w-none"
                     />
                   </div>
                 </div>
@@ -348,7 +351,7 @@ export function SkillsSection() {
               </div>
             )}
 
-            {skills.length === 0 ? (
+            {scopedSkills.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2.5 py-6 text-center text-[12px]">
                 <span style={{ color: "var(--text-tertiary)" }}>{msg.settings.skills.emptyInstalled}</span>
                 <button
@@ -362,7 +365,7 @@ export function SkillsSection() {
               </div>
             ) : (
               <div className="space-y-2">
-                {skills.map((skill) => (
+                {scopedSkills.map((skill) => (
                   <div
                     key={skill.id}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-[12px]"
@@ -373,7 +376,9 @@ export function SkillsSection() {
                         <Wand2 className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
                         <span className="truncate font-mono">{skill.name}</span>
                         <span className="shrink-0 rounded-full px-2 py-0.5 text-[10px]" style={{ background: "var(--bg-overlay)" }}>
-                          {skill.scope === "project" ? msg.common.projectShort : msg.common.userShort}
+                          {skill.scope === "project" && selectedProject
+                            ? selectedProject.name
+                            : msg.common.userShort}
                         </span>
                       </div>
                       <p className="mt-0.5 line-clamp-2" style={{ color: "var(--text-secondary)" }}>
@@ -644,6 +649,7 @@ export function SkillsSection() {
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {visibleSkills.map((sk) => {
                     const busy = busySkillId === sk.id;
+                    const isInstalledInScope = installedSkillNames.has(sk.name);
                     return (
                       <div
                         key={sk.id}
@@ -712,22 +718,22 @@ export function SkillsSection() {
                             )}
                             <button
                               type="button"
-                              disabled={busy || Boolean(sk.installed)}
+                              disabled={busy || isInstalledInScope}
                               onClick={() => void handleInstallFromMarket(sk)}
                               className="macos-pill-btn flex items-center gap-1 px-3 py-1 font-medium disabled:opacity-60"
                               style={{
-                                background: sk.installed ? "var(--bg-overlay)" : "var(--accent)",
-                                color: sk.installed ? "var(--text-secondary)" : "var(--accent-text)",
-                                border: sk.installed ? "1px solid var(--border-2)" : undefined,
+                                background: isInstalledInScope ? "var(--bg-overlay)" : "var(--accent)",
+                                color: isInstalledInScope ? "var(--text-secondary)" : "var(--accent-text)",
+                                border: isInstalledInScope ? "1px solid var(--border-2)" : undefined,
                               }}
                             >
                               {busy ? (
                                 <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : !sk.installed ? (
+                              ) : !isInstalledInScope ? (
                                 <Download className="h-3 w-3" />
                               ) : null}
                               <span>
-                                {sk.installed ? msg.settings.skills.installed : msg.settings.skills.install}
+                                {isInstalledInScope ? msg.settings.skills.installed : msg.settings.skills.install}
                               </span>
                             </button>
                           </div>

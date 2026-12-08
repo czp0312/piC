@@ -1,52 +1,51 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Save } from "lucide-react";
 import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard } from "../../common/BrandMark.js";
-import { SelectDropdown } from "../../common/SelectDropdown.js";
+import { SettingsScopeMenu } from "../SettingsScopeMenu.js";
+import { useSettingsScope } from "../useSettingsScope.js";
 
 type Kind = "AGENTS.md" | "SYSTEM.md" | "APPEND_SYSTEM.md";
 
 export function PersonalizationSection() {
   const msg = useAppStore((s) => s.messages);
-  const workspaces = useAppStore((s) => s.workspaces);
-  const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const rpc = useAppStore((s) => s.rpc);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
+  const { scopeKey, scope, projectDir, setScopeKey } = useSettingsScope();
 
-  const [scope, setScope] = useState<"user" | "project">("user");
   const [kind, setKind] = useState<Kind>("AGENTS.md");
   const [filePath, setFilePath] = useState("");
   const [content, setContent] = useState("");
 
-  async function loadFile() {
-    if (scope === "project" && !activeWs) {
+  const loadFile = useCallback(async () => {
+    if (scope === "project" && !projectDir) {
       setContent("");
       setFilePath(msg.settings.personalization.selectProjectFirst);
       return;
     }
     const res = await rpc<{ filePath: string; exists: boolean; content: string }>(
       "resources.readPersonalization",
-      { kind, scope, projectDir: scope === "project" ? activeWs?.path : undefined },
+      { kind, scope, projectDir },
     ).catch(() => ({ filePath: "", exists: false, content: "" }));
     setFilePath(res.filePath);
     setContent(res.content);
-  }
+  }, [rpc, kind, scope, projectDir, msg.settings.personalization.selectProjectFirst]);
 
   useEffect(() => {
     void loadFile();
-  }, [scope, kind, activeWs?.id]);
+  }, [loadFile]);
 
   async function handleSave() {
     await rpc("resources.savePersonalization", {
       kind,
       scope,
       content,
-      projectDir: scope === "project" ? activeWs?.path : undefined,
+      projectDir,
     });
     pushToast(msg.common.saved, "info");
+    await loadFile();
   }
 
   return (
@@ -55,18 +54,8 @@ export function PersonalizationSection() {
         title={msg.settings.sections.personalization}
         description={msg.settings.personalization.desc}
         actions={
-          <div className="flex items-center gap-2">
-            <SelectDropdown<"user" | "project">
-              value={scope}
-              onChange={setScope}
-              size="sm"
-              align="right"
-              className="w-40"
-              options={[
-                { value: "user", label: msg.common.userScope },
-                { value: "project", label: msg.common.projectScope },
-              ]}
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <SettingsScopeMenu value={scopeKey} onChange={setScopeKey} size="sm" align="right" />
             <button
               type="button"
               onClick={() => void handleSave()}
@@ -85,7 +74,7 @@ export function PersonalizationSection() {
               key={k}
               type="button"
               onClick={() => setKind(k)}
-              className="rounded-xl px-3 py-1 font-mono text-[12px]"
+              className="pic-pressable rounded-xl px-3 py-1 font-mono text-[12px]"
               style={{
                 background: kind === k ? "var(--accent-tint)" : "var(--bg-surface-2)",
                 color: kind === k ? "var(--accent)" : "var(--text-secondary)",
@@ -96,7 +85,7 @@ export function PersonalizationSection() {
           ))}
         </div>
 
-        <div className="mb-2 font-mono text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+        <div className="mb-2 truncate font-mono text-[11px]" title={filePath} style={{ color: "var(--text-tertiary)" }}>
           {filePath}
         </div>
 
@@ -105,7 +94,7 @@ export function PersonalizationSection() {
           value={content}
           onChange={(e) => setContent(e.target.value)}
           placeholder={formatMsg(msg.settings.personalization.placeholder, { kind })}
-          className="w-full rounded-xl p-3 font-mono text-[12px] outline-none"
+          className="pic-input-shell w-full rounded-xl p-3 font-mono text-[12px]"
           style={{
             background: "var(--bg-input)",
             border: "1px solid var(--border-2)",

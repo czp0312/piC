@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, Webhook } from "lucide-react";
 import type { HookRule } from "@pic/protocol";
+import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
 import { SettingsCard, ToggleSwitch } from "../../common/BrandMark.js";
 import { SelectDropdown } from "../../common/SelectDropdown.js";
+import { SettingsScopeMenu } from "../SettingsScopeMenu.js";
+import { useSettingsScope } from "../useSettingsScope.js";
 
 interface DiscoveredExtensionHook {
   extensionPath: string;
@@ -14,12 +17,10 @@ interface DiscoveredExtensionHook {
 
 export function HooksSection() {
   const msg = useAppStore((s) => s.messages);
-  const workspaces = useAppStore((s) => s.workspaces);
-  const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const rpc = useAppStore((s) => s.rpc);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
+  const { scopeKey, scope, selectedProject, projectDir, setScopeKey } = useSettingsScope();
   const [rules, setRules] = useState<HookRule[]>([]);
   const [discovered, setDiscovered] = useState<DiscoveredExtensionHook[]>([]);
 
@@ -31,18 +32,29 @@ export function HooksSection() {
   const [action, setAction] = useState<HookRule["action"]>("confirm");
   const [payload, setPayload] = useState("Confirm running shell command?");
 
-  async function loadHooks() {
+  const loadHooks = useCallback(async () => {
     const res = await rpc<{ rules: HookRule[]; discoveredExtensions: DiscoveredExtensionHook[] }>(
       "resources.getHooks",
-      { projectDir: activeWs?.hostKind === "local" ? activeWs.path : undefined },
+      { projectDir: scope === "project" ? projectDir : undefined },
     ).catch(() => ({ rules: [], discoveredExtensions: [] }));
     setRules(res.rules);
     setDiscovered(res.discoveredExtensions);
-  }
+  }, [rpc, scope, projectDir]);
 
   useEffect(() => {
     void loadHooks();
-  }, [activeWs?.id]);
+  }, [loadHooks]);
+
+  const scopedDiscovered = useMemo(() => {
+    if (scope === "project" && projectDir) {
+      const normProj = projectDir.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+      return discovered.filter((ext) => {
+        const normExt = ext.extensionPath.replace(/\\/g, "/").toLowerCase();
+        return normExt === normProj || normExt.startsWith(`${normProj}/`);
+      });
+    }
+    return discovered;
+  }, [discovered, scope, projectDir]);
 
   async function saveRules(next: HookRule[]) {
     const saved = await rpc<HookRule[]>("resources.saveHooks", { rules: next });
@@ -70,6 +82,10 @@ export function HooksSection() {
     setShowCreate(false);
     await saveRules([...rules, rule]);
   }
+
+  const discoveredPath = selectedProject
+    ? `${selectedProject.path}/.pi/extensions`
+    : "~/.pi/agent/extensions";
 
   return (
     <div className="space-y-4">
@@ -105,7 +121,7 @@ export function HooksSection() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder={msg.settings.hooks.ruleNamePlaceholder}
-                  className="w-full rounded-xl px-3 py-2 outline-none"
+                  className="pic-input-shell w-full rounded-xl px-3 py-2"
                   style={{
                     background: "var(--bg-input)",
                     border: "1px solid var(--border-2)",
@@ -144,7 +160,7 @@ export function HooksSection() {
                   value={matcher}
                   onChange={(e) => setMatcher(e.target.value)}
                   placeholder={msg.settings.hooks.matcherPlaceholder}
-                  className="w-full rounded-xl px-3 py-2 font-mono outline-none"
+                  className="pic-input-shell w-full rounded-xl px-3 py-2 font-mono"
                   style={{
                     background: "var(--bg-input)",
                     border: "1px solid var(--border-2)",
@@ -179,7 +195,7 @@ export function HooksSection() {
                 value={payload}
                 onChange={(e) => setPayload(e.target.value)}
                 placeholder={msg.settings.hooks.payloadPlaceholder}
-                className="w-full rounded-xl px-3 py-2 font-mono outline-none"
+                className="pic-input-shell w-full rounded-xl px-3 py-2 font-mono"
                 style={{
                   background: "var(--bg-input)",
                   border: "1px solid var(--border-2)",
@@ -255,7 +271,7 @@ export function HooksSection() {
                   <button
                     type="button"
                     onClick={() => void saveRules(rules.filter((item) => item.id !== r.id))}
-                    className="rounded-full p-1 hover:bg-[var(--hover-bg)]"
+                    className="pic-pressable rounded-full p-1 hover:bg-[var(--hover-bg)]"
                     style={{ color: "var(--status-error)" }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -267,14 +283,18 @@ export function HooksSection() {
         </div>
       </SettingsCard>
 
-      <SettingsCard title={msg.settings.hooks.discoveredTitle}>
-        {discovered.length === 0 ? (
+      <SettingsCard
+        title={`${msg.settings.hooks.discoveredTitle} (${scopedDiscovered.length})`}
+        description={formatMsg(msg.settings.scope.targetPath, { path: discoveredPath })}
+        actions={<SettingsScopeMenu value={scopeKey} onChange={setScopeKey} size="sm" align="right" />}
+      >
+        {scopedDiscovered.length === 0 ? (
           <div className="text-[12px]" style={{ color: "var(--text-tertiary)" }}>
             {msg.settings.hooks.noDiscovered}
           </div>
         ) : (
           <div className="space-y-2 text-[12px]">
-            {discovered.map((ext) => (
+            {scopedDiscovered.map((ext) => (
               <div
                 key={ext.extensionPath}
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5"

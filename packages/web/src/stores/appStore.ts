@@ -195,6 +195,7 @@ interface AppStoreState {
   sidePaneTab: SidePaneTab;
   viewMode: ViewMode;
   settingsSection: SettingsSectionId;
+  settingsScopeKey: string;
   commandPaletteOpen: boolean;
   addProjectModalOpen: boolean;
   composerPrefill: string;
@@ -285,6 +286,7 @@ interface AppStoreState {
   setSidebarWidth: (width: number) => void;
   setSidePaneOpen: (v: boolean, tab?: SidePaneTab) => void;
   openSettings: (section?: SettingsSectionId) => void;
+  setSettingsScopeKey: (key: string) => void;
   openScheduled: () => void;
   openBots: (botId?: string) => void;
   closeSettings: () => void;
@@ -379,6 +381,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   sidePaneTab: "git",
   viewMode: "chat",
   settingsSection: "general",
+  settingsScopeKey: "user",
   commandPaletteOpen: false,
   addProjectModalOpen: false,
   composerPrefill: "",
@@ -1237,6 +1240,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       viewMode: "settings",
       settingsSection: section ?? s.settingsSection,
     })),
+  setSettingsScopeKey: (key) => set({ settingsScopeKey: key || "user" }),
   openScheduled: () => {
     set({ viewMode: "scheduled" });
     void get().refreshScheduled();
