@@ -48,12 +48,14 @@ import type { PiSessionRuntime } from "../pi/session-runtime.js";
 import { parseSessionTranscript } from "../pi/session-scanner.js";
 import type { BotService } from "../services/bots.js";
 import type { CapabilitiesService } from "../services/capabilities.js";
+import { detectHostEnvironment } from "../services/environment.js";
 import type { MobilePairingService } from "../services/mobile-pairing.js";
 import type { RemoteDevicesService } from "../services/remote-devices.js";
 import { type PersonalizationFileKind, type ResourceService } from "../services/resources.js";
 import type { SchedulerService } from "../services/scheduler.js";
 import type { StatsService } from "../services/stats.js";
 import type { TerminalService } from "../services/terminal.js";
+import type { UpdateService } from "../services/updates.js";
 import type { WorkspaceService } from "../services/workspace.js";
 
 export interface DaemonServices {
@@ -71,6 +73,7 @@ export interface DaemonServices {
   terminal: TerminalService;
   capabilities: CapabilitiesService;
   mobilePairing: MobilePairingService;
+  updates: UpdateService;
   staticWebDir?: string;
   onRestartRequested?: () => Promise<void>;
 }
@@ -123,6 +126,9 @@ export class DaemonServer {
       }),
       services.terminal.onExit((terminalId, code) => {
         this.broadcast("terminal.exit", { terminalId, code });
+      }),
+      services.updates.onStatusChanged((status) => {
+        this.broadcast("updates.status_changed", status);
       }),
     );
   }
@@ -177,6 +183,7 @@ export class DaemonServer {
     this.sockets.clear();
     this.services.terminal.killAll();
     this.services.scheduler.stop();
+    this.services.updates.stop();
     await this.services.runtime.shutdownAll();
 
     if (this.wss) {
@@ -550,6 +557,24 @@ export class DaemonServer {
           piStatus,
         };
       }
+      case "system.detectEnvironment":
+        return detectHostEnvironment({
+          workspaces: s.workspaces.listWorkspaces(),
+          customPiPath: appSettings.piBinaryPath,
+          agentDir: s.piConfig.dir,
+        });
+
+      // --- Updates (Pi CLI & piC App) ---
+      case "updates.getStatus":
+        return s.updates.getStatus();
+      case "updates.check":
+        return s.updates.checkForUpdates({
+          allowAutoUpdate: Boolean(p.allowAutoUpdate),
+        });
+      case "updates.updatePiCli":
+        return s.updates.updatePiCli();
+      case "updates.downloadApp":
+        return s.updates.downloadAppUpdate();
 
       // --- Settings ---
       case "settings.getApp":
@@ -559,6 +584,9 @@ export class DaemonServer {
         if (p.builtinPlugins) {
           s.resources.ensureManagedExtension();
           s.scheduler.syncEnabled();
+        }
+        if (p.updates) {
+          s.updates.syncSchedule(false);
         }
         this.broadcast("settings.app_updated", next);
         return next;

@@ -76,6 +76,67 @@ export const AboutLinksSettingsSchema = z.object({
 });
 export type AboutLinksSettings = z.infer<typeof AboutLinksSettingsSchema>;
 
+export const UpdateSettingsSchema = z.object({
+  autoCheck: z.boolean().default(true),
+  autoUpdatePiCli: z.boolean().default(false),
+  autoUpdateApp: z.boolean().default(false),
+  checkIntervalHours: z.number().int().min(1).max(168).default(12),
+});
+export type UpdateSettings = z.infer<typeof UpdateSettingsSchema>;
+
+export interface DetectedOptionItem {
+  value: string;
+  label: string;
+  description?: string;
+  source?: string;
+  version?: string;
+}
+
+export interface DetectedEnvironment {
+  platform: string;
+  detectedAt: string;
+  piCandidates: DetectedOptionItem[];
+  workspaceCandidates: DetectedOptionItem[];
+  shellCandidates: DetectedOptionItem[];
+  shellPrefixPresets: DetectedOptionItem[];
+  detectedHttpProxy?: string;
+}
+
+export interface UpdateReleaseAsset {
+  name: string;
+  url: string;
+  size: number;
+}
+
+export type UpdateComponentState =
+  | "idle"
+  | "checking"
+  | "available"
+  | "updating"
+  | "downloaded"
+  | "up-to-date"
+  | "error";
+
+export interface UpdateComponentStatus {
+  currentVersion: string | null;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  state: UpdateComponentState;
+  releaseUrl?: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  asset?: UpdateReleaseAsset;
+  downloadedPath?: string;
+  lastOutput?: string;
+  error?: string;
+}
+
+export interface UpdateStatusSnapshot {
+  checkedAt?: string;
+  piCli: UpdateComponentStatus;
+  app: UpdateComponentStatus;
+}
+
 export const ModelRolesSettingsSchema = z.object({
   titleModel: z.string().default(""),
   imageGenModel: z.string().default(""),
@@ -246,12 +307,19 @@ export const AppSettingsSchema = z.object({
     hasPassword: false,
   }),
   aboutLinks: AboutLinksSettingsSchema.default({
-    githubUrl: "https://github.com/earendil-works/pi",
+    githubUrl: "https://github.com/czp0312/piC",
     docsUrl: "https://pi.dev",
     communityLinks: [
+      { label: "piC GitHub Repository", url: "https://github.com/czp0312/piC", kind: "github" },
       { label: "Pi Community & Packages", url: "https://pi.dev/packages", kind: "web" },
       { label: "Pi GitHub Discussions", url: "https://github.com/earendil-works/pi", kind: "github" },
     ],
+  }),
+  updates: UpdateSettingsSchema.default({
+    autoCheck: true,
+    autoUpdatePiCli: false,
+    autoUpdateApp: false,
+    checkIntervalHours: 12,
   }),
 });
 export type AppSettings = z.infer<typeof AppSettingsSchema>;

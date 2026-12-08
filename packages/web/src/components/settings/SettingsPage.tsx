@@ -89,8 +89,10 @@ const SECTIONS: SectionDef[] = [
 export function SettingsPage() {
   const msg = useAppStore((s) => s.messages);
   const activeSection = useAppStore((s) => s.settingsSection);
+  const updateStatus = useAppStore((s) => s.updateStatus);
   const openSettings = useAppStore((s) => s.openSettings);
   const closeSettings = useAppStore((s) => s.closeSettings);
+  const hasAnyUpdate = Boolean(updateStatus?.app.hasUpdate || updateStatus?.piCli.hasUpdate);
 
   const [search, setSearch] = useState("");
   const navContainerRef = useRef<HTMLDivElement>(null);
@@ -282,6 +284,12 @@ export function SettingsPage() {
                         >
                           <Icon className="h-3.5 w-3.5 shrink-0" />
                           <span className="truncate">{msg.settings.sections[item.id]}</span>
+                          {hasAnyUpdate && item.id === "about" && (
+                            <span
+                              className="ml-auto h-2 w-2 shrink-0 rounded-full"
+                              style={{ background: "var(--accent)" }}
+                            />
+                          )}
                         </button>
                       );
                     })}

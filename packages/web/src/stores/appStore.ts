@@ -11,6 +11,7 @@ import {
   type BotSkillItem,
   type ChatMessage,
   type ContentBlock,
+  type DetectedEnvironment,
   type ExtensionUiRequest,
   type ExtensionUiResponse,
   type ImageContent,
@@ -28,6 +29,7 @@ import {
   type ServerHelloOk,
   type SessionSummary,
   type ThinkingLevel,
+  type UpdateStatusSnapshot,
   type WorkflowMode,
   type WorkspaceEntry,
 } from "@pic/protocol";
@@ -162,6 +164,12 @@ const DEFAULT_SETTINGS: AppSettings = {
       { label: "Pi GitHub Discussions", url: "https://github.com/earendil-works/pi", kind: "github" },
     ],
   },
+  updates: {
+    autoCheck: true,
+    autoUpdatePiCli: false,
+    autoUpdateApp: false,
+    checkIntervalHours: 12,
+  },
 };
 
 interface AppStoreState {
@@ -188,6 +196,12 @@ interface AppStoreState {
   scheduledRuns: ScheduledRunRecord[];
   bots: BotProfile[];
   activeBotId: string | null;
+  detectedEnv: DetectedEnvironment | null;
+  detectingEnv: boolean;
+  updateStatus: UpdateStatusSnapshot | null;
+  checkingUpdates: boolean;
+  updatingPiCli: boolean;
+  downloadingAppUpdate: boolean;
 
   sidebarCollapsed: boolean;
   sidebarWidth: number;
@@ -207,6 +221,12 @@ interface AppStoreState {
 
   refreshAll: () => Promise<void>;
   refreshAvailableModels: (forceRefresh?: boolean) => Promise<void>;
+  detectEnvironment: () => Promise<DetectedEnvironment | null>;
+  refreshUpdateStatus: () => Promise<UpdateStatusSnapshot | null>;
+  checkForUpdates: (allowAutoUpdate?: boolean) => Promise<UpdateStatusSnapshot | null>;
+  updatePiCli: () => Promise<void>;
+  downloadAppUpdate: () => Promise<{ ok: boolean; filePath?: string; releaseUrl?: string; error?: string }>;
+  installDownloadedAppUpdate: (filePath?: string) => Promise<void>;
   updateAppSettings: (patch: Partial<AppSettings>) => Promise<void>;
   updatePiSettings: (patch: Partial<PiSettingsData>, scope?: "user" | "project") => Promise<void>;
 
@@ -307,6 +327,7 @@ interface AppStoreState {
 
 let eventsBound = false;
 let openSessionSeq = 0;
+let lastNotifiedUpdateKey = "";
 const autoTitledSessionIds = new Set<string>();
 const bufferedStreamEvents = new Map<string, Array<Record<string, unknown>>>();
 const bufferedToolOutputs = new Map<string, Map<string, string>>();
@@ -382,6 +403,12 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   scheduledRuns: [],
   bots: [],
   activeBotId: null,
+  detectedEnv: null,
+  detectingEnv: false,
+  updateStatus: null,
+  checkingUpdates: false,
+  updatingPiCli: false,
+  downloadingAppUpdate: false,
 
   sidebarCollapsed: false,
   sidebarWidth: readInitialSidebarWidth(),
@@ -449,17 +476,27 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   refreshAll: async () => {
     const { rpc } = get();
-    const [appSettings, piSettings, workspaces, remoteDevices, sessions, scheduledTasks, scheduledRuns, bots] =
-      await Promise.all([
-        rpc<AppSettings>("settings.getApp"),
-        rpc<PiSettingsData>("settings.getPi", { scope: "user" }),
-        rpc<WorkspaceEntry[]>("workspace.list"),
-        rpc<RemoteDeviceWithStatus[]>("remote.listDevices"),
-        rpc<SessionSummary[]>("session.list", { limit: 150 }),
-        rpc<ScheduledTask[]>("scheduler.list").catch(() => []),
-        rpc<ScheduledRunRecord[]>("scheduler.listRuns").catch(() => []),
-        rpc<BotProfile[]>("bots.list").catch(() => []),
-      ]);
+    const [
+      appSettings,
+      piSettings,
+      workspaces,
+      remoteDevices,
+      sessions,
+      scheduledTasks,
+      scheduledRuns,
+      bots,
+      updateStatus,
+    ] = await Promise.all([
+      rpc<AppSettings>("settings.getApp"),
+      rpc<PiSettingsData>("settings.getPi", { scope: "user" }),
+      rpc<WorkspaceEntry[]>("workspace.list"),
+      rpc<RemoteDeviceWithStatus[]>("remote.listDevices"),
+      rpc<SessionSummary[]>("session.list", { limit: 150 }),
+      rpc<ScheduledTask[]>("scheduler.list").catch(() => []),
+      rpc<ScheduledRunRecord[]>("scheduler.listRuns").catch(() => []),
+      rpc<BotProfile[]>("bots.list").catch(() => []),
+      rpc<UpdateStatusSnapshot>("updates.getStatus").catch(() => null),
+    ]);
 
     const loc = resolveLocale(appSettings.locale);
     document.documentElement.lang = loc;
@@ -487,6 +524,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       bots,
       activeBotId: get().activeBotId ?? bots[0]?.id ?? null,
       activeWorkspaceId: validActiveWs,
+      ...(updateStatus ? { updateStatus } : {}),
     });
   },
 
@@ -1465,6 +1503,153 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     await get().rpc("bots.deleteSkill", { botId, skillId });
     await get().refreshBots();
   },
+
+  detectEnvironment: async () => {
+    if (get().connectionState !== "connected") return null;
+    set({ detectingEnv: true });
+    try {
+      const env = await get().rpc<DetectedEnvironment>("system.detectEnvironment", undefined, 15_000);
+      set({ detectedEnv: env });
+      return env;
+    } catch {
+      return null;
+    } finally {
+      set({ detectingEnv: false });
+    }
+  },
+
+  refreshUpdateStatus: async () => {
+    if (get().connectionState !== "connected") return null;
+    try {
+      const status = await get().rpc<UpdateStatusSnapshot>("updates.getStatus");
+      set({ updateStatus: status });
+      return status;
+    } catch {
+      return null;
+    }
+  },
+
+  checkForUpdates: async (allowAutoUpdate = false) => {
+    if (get().connectionState !== "connected") return null;
+    set({ checkingUpdates: true });
+    try {
+      const status = await get().rpc<UpdateStatusSnapshot>(
+        "updates.check",
+        { allowAutoUpdate },
+        20_000,
+      );
+      set({ updateStatus: status });
+      return status;
+    } catch {
+      return null;
+    } finally {
+      set({ checkingUpdates: false });
+    }
+  },
+
+  updatePiCli: async () => {
+    if (get().connectionState !== "connected") return;
+    set({ updatingPiCli: true });
+    try {
+      const res = await get().rpc<{
+        ok: boolean;
+        previousVersion: string | null;
+        currentVersion: string | null;
+        output: string;
+        error?: string;
+      }>("updates.updatePiCli", undefined, 190_000);
+      const msg = get().messages;
+      if (res.ok) {
+        get().pushToast(
+          formatMsg(msg.settings.updates.piUpdatedToast, {
+            version: res.currentVersion || "latest",
+          }),
+          "info",
+        );
+        void get().reconnect();
+      } else {
+        get().pushToast(
+          formatMsg(msg.settings.updates.piUpdateFailedToast, {
+            error: res.error || "Unknown error",
+          }),
+          "error",
+        );
+      }
+      await get().refreshUpdateStatus();
+    } catch (err) {
+      get().pushToast(
+        formatMsg(get().messages.settings.updates.piUpdateFailedToast, {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+        "error",
+      );
+    } finally {
+      set({ updatingPiCli: false });
+    }
+  },
+
+  downloadAppUpdate: async () => {
+    if (get().connectionState !== "connected") {
+      return { ok: false, error: "Not connected" };
+    }
+    set({ downloadingAppUpdate: true });
+    try {
+      const res = await get().rpc<{
+        ok: boolean;
+        filePath?: string;
+        version?: string;
+        releaseUrl?: string;
+        error?: string;
+      }>("updates.downloadApp", undefined, 190_000);
+      const msg = get().messages;
+      if (res.ok && res.filePath) {
+        get().pushToast(
+          formatMsg(msg.settings.updates.appDownloadedToast, {
+            version: res.version || "",
+          }),
+          "info",
+        );
+      } else if (!res.ok) {
+        get().pushToast(
+          formatMsg(msg.settings.updates.appDownloadFailedToast, {
+            error: res.error || "Unknown error",
+          }),
+          "error",
+        );
+      }
+      await get().refreshUpdateStatus();
+      return res;
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      get().pushToast(
+        formatMsg(get().messages.settings.updates.appDownloadFailedToast, { error }),
+        "error",
+      );
+      return { ok: false, error };
+    } finally {
+      set({ downloadingAppUpdate: false });
+    }
+  },
+
+  installDownloadedAppUpdate: async (filePathOverride) => {
+    const status = get().updateStatus;
+    const targetPath = filePathOverride || status?.app.downloadedPath;
+    if (targetPath && window.picDesktop?.installUpdate) {
+      const res = await window.picDesktop.installUpdate(targetPath);
+      if (!res.ok && res.error) {
+        get().pushToast(res.error, "error");
+      }
+      return;
+    }
+    const url = status?.app.releaseUrl || get().appSettings.aboutLinks.githubUrl;
+    if (url) {
+      if (window.picDesktop?.openExternal) {
+        await window.picDesktop.openExternal(url);
+      } else {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    }
+  },
 }));
 
 function applyMessageUpdateEvent(
@@ -1696,6 +1881,35 @@ function handleServerEvent(
 
   if (evt.topic === "bots.changed") {
     set(() => ({ bots: evt.payload as BotProfile[] }));
+    return;
+  }
+
+  if (evt.topic === "updates.status_changed") {
+    const next = evt.payload as UpdateStatusSnapshot;
+    set(() => ({
+      updateStatus: next,
+      checkingUpdates: next.app.state === "checking" || next.piCli.state === "checking",
+      updatingPiCli: next.piCli.state === "updating",
+      downloadingAppUpdate: next.app.state === "updating",
+    }));
+
+    const parts: string[] = [];
+    if (next.app.hasUpdate && next.app.latestVersion) {
+      parts.push(`piC v${next.app.latestVersion}`);
+    }
+    if (next.piCli.hasUpdate && next.piCli.latestVersion) {
+      parts.push(`Pi CLI v${next.piCli.latestVersion}`);
+    }
+    const notifyKey = parts.join("|");
+    if (notifyKey && notifyKey !== lastNotifiedUpdateKey) {
+      lastNotifiedUpdateKey = notifyKey;
+      get().pushToast(
+        formatMsg(get().messages.settings.updates.newUpdateToast, {
+          summary: parts.join(" / "),
+        }),
+        "info",
+      );
+    }
     return;
   }
 

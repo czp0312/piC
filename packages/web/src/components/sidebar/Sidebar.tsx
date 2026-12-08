@@ -234,8 +234,10 @@ export function Sidebar() {
   const noProjectMode = useAppStore((s) => s.noProjectMode);
   const activeSessionId = useAppStore((s) => s.activeSessionId);
   const serverInfo = useAppStore((s) => s.serverInfo);
+  const updateStatus = useAppStore((s) => s.updateStatus);
   const appSettings = useAppStore((s) => s.appSettings);
   const resolvedLocale = useAppStore((s) => s.resolvedLocale);
+  const hasAnyUpdate = Boolean(updateStatus?.app.hasUpdate || updateStatus?.piCli.hasUpdate);
 
   const selectWorkspace = useAppStore((s) => s.selectWorkspace);
   const renameWorkspace = useAppStore((s) => s.renameWorkspace);
@@ -544,10 +546,16 @@ export function Sidebar() {
           type="button"
           onClick={() => openSettings()}
           title={msg.app.openSettings}
-          className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
+          className="relative flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <Settings className="h-4 w-4" />
+          {hasAnyUpdate && (
+            <span
+              className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full"
+              style={{ background: "var(--accent)" }}
+            />
+          )}
         </button>
       </aside>
     );
@@ -1257,10 +1265,16 @@ export function Sidebar() {
             type="button"
             title={msg.app.openSettings}
             onClick={() => openSettings()}
-            className="flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
+            className="relative flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
             style={{ color: "var(--text-secondary)" }}
           >
             <Settings className="h-3.5 w-3.5" />
+            {hasAnyUpdate && (
+              <span
+                className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full"
+                style={{ background: "var(--accent)" }}
+              />
+            )}
           </button>
         </div>
       </div>

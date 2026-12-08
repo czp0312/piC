@@ -11,6 +11,7 @@ export interface DesktopBridge {
     chromeVersion: string;
     nodeVersion: string;
   }>;
+  installUpdate?: (installerPath: string) => Promise<{ ok: boolean; error?: string }>;
   minimizeWindow?: () => Promise<void>;
   toggleMaximizeWindow?: () => Promise<boolean>;
   closeWindow?: () => Promise<void>;

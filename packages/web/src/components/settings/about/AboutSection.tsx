@@ -2,6 +2,7 @@ import { useState } from "react";
 import { BookOpen, Check, Copy, ExternalLink, GitBranch, Users } from "lucide-react";
 import { useAppStore } from "../../../stores/appStore.js";
 import { BrandStarburst, SettingsCard } from "../../common/BrandMark.js";
+import { UpdatesCard } from "../basics/UpdatesCard.js";
 
 export function AboutSection() {
   const msg = useAppStore((s) => s.messages);
@@ -42,6 +43,8 @@ export function AboutSection() {
           </div>
         </div>
       </SettingsCard>
+
+      <UpdatesCard />
 
       <SettingsCard
         title={msg.settings.about.diagnostics}

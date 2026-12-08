@@ -219,6 +219,9 @@ export class ConfigStore {
       aboutLinks: patch.aboutLinks
         ? { ...current.aboutLinks, ...patch.aboutLinks }
         : current.aboutLinks,
+      updates: patch.updates
+        ? { ...current.updates, ...patch.updates }
+        : current.updates,
     });
     writeJsonFileAtomic(path.join(this.dataDir, "app-settings.json"), merged);
     return merged;

@@ -1,4 +1,6 @@
-import { pathToFileURL } from "node:url";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { ConfigStore } from "./config-store.js";
 import { resolveAgentDir } from "./pi/cli-locator.js";
 import { MarketplaceService } from "./pi/marketplace.js";
@@ -13,6 +15,7 @@ import { ResourceService } from "./services/resources.js";
 import { SchedulerService } from "./services/scheduler.js";
 import { StatsService } from "./services/stats.js";
 import { TerminalService } from "./services/terminal.js";
+import { UpdateService } from "./services/updates.js";
 import { WorkspaceService } from "./services/workspace.js";
 
 export * from "./config-store.js";
@@ -27,13 +30,33 @@ export * from "./pi/session-scanner.js";
 export * from "./server/ws-router.js";
 export * from "./services/bots.js";
 export * from "./services/capabilities.js";
+export * from "./services/environment.js";
 export * from "./services/mobile-pairing.js";
 export * from "./services/remote-devices.js";
 export * from "./services/resources.js";
 export * from "./services/scheduler.js";
 export * from "./services/stats.js";
 export * from "./services/terminal.js";
+export * from "./services/updates.js";
 export * from "./services/workspace.js";
+
+function readDaemonPackageVersion(): string | undefined {
+  try {
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    for (const rel of ["../package.json", "../../package.json"]) {
+      const candidate = path.resolve(dir, rel);
+      if (fs.existsSync(candidate)) {
+        const parsed = JSON.parse(fs.readFileSync(candidate, "utf8")) as { version?: string };
+        if (typeof parsed.version === "string" && parsed.version.trim()) {
+          return parsed.version.trim();
+        }
+      }
+    }
+  } catch {
+    // Fallback
+  }
+  return undefined;
+}
 
 export interface CreateDaemonOptions {
   dataDir?: string;
@@ -110,8 +133,16 @@ export async function startDaemon(options: CreateDaemonOptions = {}): Promise<{
   });
   scheduler.start();
 
+  const resolvedVersion =
+    options.version ?? process.env.PIC_VERSION?.trim() ?? readDaemonPackageVersion() ?? "0.1.0";
+  const updates = new UpdateService(store, {
+    currentAppVersion: resolvedVersion,
+    agentDir,
+  });
+  updates.start();
+
   const server = new DaemonServer({
-    version: options.version ?? "0.1.0",
+    version: resolvedVersion,
     store,
     piConfig,
     runtime,
@@ -125,6 +156,7 @@ export async function startDaemon(options: CreateDaemonOptions = {}): Promise<{
     terminal,
     capabilities,
     mobilePairing,
+    updates,
     staticWebDir: options.staticWebDir,
   });
 

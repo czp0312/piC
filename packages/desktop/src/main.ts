@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from "electron";
@@ -74,6 +75,7 @@ async function startManagedDaemon(): Promise<void> {
       ELECTRON_RUN_AS_NODE: "1",
       PIC_HOST: "127.0.0.1",
       PIC_PORT: String(daemonPort),
+      PIC_VERSION: app.getVersion(),
       PIC_STATIC_WEB_DIR: fs.existsSync(webDistDir) ? webDistDir : "",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -204,6 +206,36 @@ function registerIpcHandlers(): void {
     chromeVersion: process.versions.chrome,
     nodeVersion: process.versions.node,
   }));
+
+  ipcMain.handle("app:installUpdate", async (_event, installerPath: string) => {
+    const raw = typeof installerPath === "string" ? installerPath.trim() : "";
+    if (!raw) return { ok: false, error: "Installer path is empty" };
+    const dataDir = process.env.PIC_DATA_DIR?.trim()
+      ? path.resolve(process.env.PIC_DATA_DIR.trim())
+      : path.join(os.homedir(), ".pic");
+    const updatesRoot = path.resolve(dataDir, "updates");
+    const resolved = path.resolve(raw);
+    const normRoot = process.platform === "win32" ? updatesRoot.toLowerCase() : updatesRoot;
+    const normTarget = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    if (
+      !normTarget.startsWith(normRoot + path.sep) ||
+      !fs.existsSync(resolved) ||
+      !fs.statSync(resolved).isFile()
+    ) {
+      return { ok: false, error: "Installer file is invalid or outside updates directory" };
+    }
+    const openErr = await shell.openPath(resolved);
+    if (openErr) {
+      return { ok: false, error: openErr };
+    }
+    if (process.platform === "win32" && /\.exe$/i.test(resolved)) {
+      setTimeout(() => {
+        isQuitting = true;
+        app.quit();
+      }, 450);
+    }
+    return { ok: true };
+  });
 
   ipcMain.handle("pic:window-minimize", () => {
     mainWindow?.minimize();

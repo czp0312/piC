@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("picDesktop", {
   pickDirectory: () => ipcRenderer.invoke("dialog:pickDirectory"),
   openExternal: (url: string) => ipcRenderer.invoke("shell:openExternal", url),
   getAppInfo: () => ipcRenderer.invoke("app:getInfo"),
+  installUpdate: (installerPath: string) => ipcRenderer.invoke("app:installUpdate", installerPath),
   minimizeWindow: () => ipcRenderer.invoke("pic:window-minimize"),
   toggleMaximizeWindow: () => ipcRenderer.invoke("pic:window-toggle-maximize"),
   closeWindow: () => ipcRenderer.invoke("pic:window-close"),

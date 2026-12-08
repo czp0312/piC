@@ -109,6 +109,22 @@ rl.on("line", (line) => {
       const stats = await client.request<UsageStatsReport>("stats.getReport", { range: "30d" });
       expect(stats.summary.totalTokens).toBe(0);
 
+      const detectedEnv = await client.request<{
+        platform: string;
+        piCandidates: Array<{ value: string }>;
+        shellCandidates: Array<{ value: string }>;
+        workspaceCandidates: Array<{ value: string }>;
+      }>("system.detectEnvironment");
+      expect(detectedEnv.platform).toBe(process.platform);
+      expect(detectedEnv.shellCandidates.length).toBeGreaterThanOrEqual(1);
+      expect(detectedEnv.workspaceCandidates.some((w) => w.value === projDir)).toBe(true);
+      expect(detectedEnv.piCandidates.some((p) => p.value === fakePiCli)).toBe(true);
+
+      const updateStatus = await client.request<{ app: { currentVersion: string | null } }>(
+        "updates.getStatus",
+      );
+      expect(updateStatus.app.currentVersion).toBeTruthy();
+
       // Internal Bot delegation endpoint enforces Bearer auth and runs independent subtask
       const unauthRes = await fetch(`http://127.0.0.1:${port}/api/internal/bots/delegate`, {
         method: "POST",
