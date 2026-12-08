@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type {
@@ -187,9 +188,194 @@ export function parseSessionSummary(filePath: string): SessionSummary | null {
     cost,
     isRunning: false,
     archived: false,
+    pinned: false,
+    cwdMissing: Boolean(cwd && !fs.existsSync(cwd)),
     isScratchpad: false,
     ...(parentSession ? { parentSession } : {}),
   };
+}
+
+export function readSessionHeaderCwd(filePath: string): string | undefined {
+  if (!filePath || !fs.existsSync(filePath)) return undefined;
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(filePath, "r");
+    const buf = Buffer.alloc(16384);
+    const bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
+    if (bytesRead <= 0) return undefined;
+    const text = buf.subarray(0, bytesRead).toString("utf8");
+    const nlIdx = text.indexOf("\n");
+    const firstLine = (nlIdx >= 0 ? text.slice(0, nlIdx) : text).replace(/\r$/, "").trim();
+    if (!firstLine) return undefined;
+    const header = JSON.parse(firstLine) as { type?: string; cwd?: string };
+    return typeof header.cwd === "string" && header.cwd ? header.cwd : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close failure
+      }
+    }
+  }
+}
+
+export function rewriteSessionHeaderCwd(filePath: string, nextCwd: string): void {
+  const raw = fs.readFileSync(filePath, "utf8");
+  const nlIdx = raw.indexOf("\n");
+  const firstLine = (nlIdx >= 0 ? raw.slice(0, nlIdx) : raw).replace(/\r$/, "");
+  const header = JSON.parse(firstLine) as Record<string, unknown>;
+  header.cwd = nextCwd;
+  const rest = nlIdx >= 0 ? raw.slice(nlIdx) : "\n";
+  const nextRaw = JSON.stringify(header) + rest;
+  const tmpFile = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  fs.writeFileSync(tmpFile, nextRaw, "utf8");
+  fs.renameSync(tmpFile, filePath);
+}
+
+export function appendSessionNameToFile(filePath: string, name: string): void {
+  const entries = parseJsonlEntries(filePath);
+  const treeEntries = entries.filter((e) => e.type !== "session" && typeof e.id === "string");
+  const parentId = treeEntries.length > 0 ? treeEntries[treeEntries.length - 1]!.id ?? null : null;
+  const record = {
+    type: "session_info",
+    id: crypto.randomUUID().slice(0, 8),
+    parentId,
+    timestamp: new Date().toISOString(),
+    name,
+  };
+  const existing = fs.readFileSync(filePath, "utf8");
+  const prefix = existing.length > 0 && !existing.endsWith("\n") ? "\n" : "";
+  fs.appendFileSync(filePath, `${prefix}${JSON.stringify(record)}\n`, "utf8");
+}
+
+export function cloneDiskSessionFile(
+  sourceFilePath: string,
+  targetFilePath: string,
+  options?: { newSessionId?: string; cwdOverride?: string; newName?: string },
+): { sessionId: string; filePath: string } {
+  const newSessionId = options?.newSessionId || crypto.randomUUID();
+  const raw = fs.readFileSync(sourceFilePath, "utf8");
+  const lines = raw.split(/\n/);
+  const updatedLines: string[] = [];
+  let lastTreeId: string | null = null;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const clean = (lines[i] ?? "").replace(/\r$/, "");
+    if (!clean) continue;
+    if (i === 0) {
+      try {
+        const header = JSON.parse(clean) as Record<string, unknown>;
+        header.id = newSessionId;
+        header.timestamp = new Date().toISOString();
+        header.parentSession = sourceFilePath;
+        if (options?.cwdOverride) {
+          header.cwd = options.cwdOverride;
+        }
+        updatedLines.push(JSON.stringify(header));
+        continue;
+      } catch {
+        // Keep raw header if unparseable
+      }
+    }
+    try {
+      const parsed = JSON.parse(clean) as RawSessionEntry;
+      if (parsed.type !== "session" && typeof parsed.id === "string") {
+        lastTreeId = parsed.id;
+      }
+    } catch {
+      // Ignore partial line
+    }
+    updatedLines.push(clean);
+  }
+
+  if (options?.newName) {
+    updatedLines.push(
+      JSON.stringify({
+        type: "session_info",
+        id: crypto.randomUUID().slice(0, 8),
+        parentId: lastTreeId,
+        timestamp: new Date().toISOString(),
+        name: options.newName,
+      }),
+    );
+  }
+
+  fs.mkdirSync(path.dirname(targetFilePath), { recursive: true });
+  fs.writeFileSync(targetFilePath, updatedLines.join("\n") + "\n", "utf8");
+  return { sessionId: newSessionId, filePath: targetFilePath };
+}
+
+export function exportTranscriptToMarkdown(transcript: ParsedTranscript): string {
+  const title = transcript.name || transcript.sessionId;
+  const headerLines = [
+    `# ${title}`,
+    "",
+    `- Session ID: \`${transcript.sessionId}\``,
+    ...(transcript.cwd ? [`- Working Directory: \`${transcript.cwd}\``] : []),
+    `- Updated: ${transcript.updatedAt}`,
+    ...(transcript.model
+      ? [`- Model: \`${transcript.model.provider}/${transcript.model.modelId}\``]
+      : []),
+    "",
+    "---",
+    "",
+  ];
+
+  const toolResults = new Map<string, string>();
+  for (const m of transcript.messages) {
+    if (m.role === "toolResult" && m.toolCallId) {
+      toolResults.set(m.toolCallId, extractTextFromContent(m.content));
+    }
+  }
+
+  const bodyLines: string[] = [];
+  for (const m of transcript.messages) {
+    if (m.role === "toolResult") continue;
+    if (m.role === "user") {
+      bodyLines.push("## User", "", extractTextFromContent(m.content).trim(), "");
+      continue;
+    }
+    if (m.role === "compactionSummary") {
+      bodyLines.push("## Context Compaction", "", (m.summary || extractTextFromContent(m.content)).trim(), "");
+      continue;
+    }
+    if (m.role === "assistant") {
+      const heading = m.model ? `## Assistant (${m.model})` : "## Assistant";
+      bodyLines.push(heading, "");
+      if (typeof m.content === "string") {
+        bodyLines.push(m.content.trim(), "");
+      } else {
+        for (const block of m.content) {
+          if (block.type === "thinking" && block.thinking.trim()) {
+            bodyLines.push("<details>", "<summary>Thinking</summary>", "", block.thinking.trim(), "", "</details>", "");
+          } else if (block.type === "toolCall") {
+            const output = toolResults.get(block.id);
+            bodyLines.push(
+              "<details>",
+              `<summary>Tool: ${block.name}</summary>`,
+              "",
+              "```json",
+              JSON.stringify(block.arguments ?? {}, null, 2),
+              "```",
+              ...(output
+                ? ["", "```text", output.slice(0, 4000), "```"]
+                : []),
+              "",
+              "</details>",
+              "",
+            );
+          } else if (block.type === "text" && block.text.trim()) {
+            bodyLines.push(block.text.trim(), "");
+          }
+        }
+      }
+    }
+  }
+
+  return [...headerLines, ...bodyLines].join("\n").trimEnd() + "\n";
 }
 
 export function scanSessions(

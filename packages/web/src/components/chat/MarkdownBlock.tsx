@@ -1,11 +1,11 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import hljs from "highlight.js";
 import { Check, Copy } from "lucide-react";
 import { useAppStore } from "../../stores/appStore.js";
 
-function CodeBlock({ language, code }: { language?: string; code: string }) {
+const CodeBlock = memo(function CodeBlock({ language, code }: { language?: string; code: string }) {
   const [copied, setCopied] = useState(false);
   const showLineNumbers = useAppStore((s) => s.appSettings.showLineNumbers);
   const wrapLines = useAppStore((s) => s.appSettings.wrapCodeLines);
@@ -63,9 +63,9 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
           <span>{copied ? "Copied" : "Copy"}</span>
         </button>
       </div>
-      <div className="overflow-x-auto p-3">
+      <div className="max-h-[540px] overflow-auto p-3">
         {showLineNumbers ? (
-          <div className="flex font-mono" style={{ fontSize: "var(--code-font-size)" }}>
+          <div className="flex font-mono tabular-nums" style={{ fontSize: "var(--code-font-size)" }}>
             <div
               className="mr-3 select-none text-right"
               style={{ color: "var(--text-caption)", lineHeight: "1.55" }}
@@ -100,9 +100,9 @@ function CodeBlock({ language, code }: { language?: string; code: string }) {
       </div>
     </div>
   );
-}
+});
 
-export function MarkdownBlock({ content }: { content: string }) {
+export const MarkdownBlock = memo(function MarkdownBlock({ content }: { content: string }) {
   return (
     <div className="claude-prose min-w-0 break-words">
       <Markdown
@@ -130,4 +130,4 @@ export function MarkdownBlock({ content }: { content: string }) {
       </Markdown>
     </div>
   );
-}
+});

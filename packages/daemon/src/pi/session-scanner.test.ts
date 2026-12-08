@@ -2,7 +2,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseSessionTranscript, scanSessions } from "./session-scanner.js";
+import {
+  appendSessionNameToFile,
+  cloneDiskSessionFile,
+  exportTranscriptToMarkdown,
+  parseSessionTranscript,
+  readSessionHeaderCwd,
+  rewriteSessionHeaderCwd,
+  scanSessions,
+} from "./session-scanner.js";
 
 const tempDirs: string[] = [];
 
@@ -42,13 +50,49 @@ describe("session-scanner", () => {
     expect(summaries[0]?.name).toBe("Login Bug Fix");
     expect(summaries[0]?.firstPrompt).toBe("Fix login bug");
     expect(summaries[0]?.totalTokens).toBe(550);
+    expect(summaries[0]?.cwdMissing).toBe(true);
 
     const transcript = parseSessionTranscript(file);
     expect(transcript.name).toBe("Login Bug Fix");
     expect(transcript.model).toEqual({ provider: "anthropic", modelId: "claude-sonnet-4" });
-    // system message and context-edited a1 should be excluded from messages
     expect(transcript.messages.map((m) => m.id)).toEqual(["u1", "a2"]);
     expect(transcript.stats.toolCalls).toBe(1);
     expect(transcript.tree.length).toBeGreaterThan(0);
+  });
+
+  it("supports header cwd inspection/migration, offline rename, disk clone, and markdown export", () => {
+    const dir = makeTempDir();
+    const targetDir = path.join(dir, "valid-workspace");
+    fs.mkdirSync(targetDir, { recursive: true });
+    const file = path.join(dir, "orig.jsonl");
+    const clonedFile = path.join(dir, "cloned.jsonl");
+
+    const lines = [
+      JSON.stringify({ type: "session", version: 3, id: "orig-1", timestamp: "2026-12-08T01:00:00.000Z", cwd: "Z:\\nonexistent\\path" }),
+      JSON.stringify({ type: "message", id: "u1", parentId: null, timestamp: "2026-12-08T01:00:01.000Z", message: { role: "user", content: [{ type: "text", text: "Hello pi" }], timestamp: 1000 } }),
+      JSON.stringify({ type: "message", id: "a1", parentId: "u1", timestamp: "2026-12-08T01:00:02.000Z", message: { role: "assistant", content: [{ type: "thinking", thinking: "Think step" }, { type: "text", text: "World!" }], provider: "anthropic", model: "claude-4", timestamp: 2000 } }),
+    ];
+    fs.writeFileSync(file, lines.join("\n") + "\n", "utf8");
+
+    expect(readSessionHeaderCwd(file)).toBe("Z:\\nonexistent\\path");
+
+    rewriteSessionHeaderCwd(file, targetDir);
+    expect(readSessionHeaderCwd(file)).toBe(targetDir);
+
+    appendSessionNameToFile(file, "Renamed Offline");
+    const parsed = parseSessionTranscript(file);
+    expect(parsed.name).toBe("Renamed Offline");
+    expect(parsed.messages).toHaveLength(2);
+
+    const cloned = cloneDiskSessionFile(file, clonedFile, { newName: "Clone Copy" });
+    expect(cloned.filePath).toBe(clonedFile);
+    const clonedParsed = parseSessionTranscript(clonedFile);
+    expect(clonedParsed.sessionId).toBe(cloned.sessionId);
+    expect(clonedParsed.name).toBe("Clone Copy");
+
+    const md = exportTranscriptToMarkdown(parsed);
+    expect(md).toContain("# Renamed Offline");
+    expect(md).toContain("Hello pi");
+    expect(md).toContain("World!");
   });
 });

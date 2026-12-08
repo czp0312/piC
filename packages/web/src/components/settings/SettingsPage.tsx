@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { Suspense, lazy, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
+  Archive,
   ArrowLeft,
   BarChart3,
   Bot,
@@ -24,6 +25,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useAppStore, type SettingsCategoryId, type SettingsSectionId } from "../../stores/appStore.js";
+import { ArchivedSection } from "./basics/ArchivedSection.js";
 import { GeneralSection } from "./basics/GeneralSection.js";
 import { MobileSection } from "./basics/MobileSection.js";
 import { AppearanceSection } from "./basics/AppearanceSection.js";
@@ -41,9 +43,14 @@ import { McpSection } from "./agent/McpSection.js";
 import { SkillsSection } from "./agent/SkillsSection.js";
 import { CommandsSection } from "./agent/CommandsSection.js";
 import { HooksSection } from "./agent/HooksSection.js";
-import { TokenStatsSection } from "./stats/TokenStatsSection.js";
-import { ToolStatsSection } from "./stats/ToolStatsSection.js";
 import { AboutSection } from "./about/AboutSection.js";
+
+const TokenStatsSection = lazy(() =>
+  import("./stats/TokenStatsSection.js").then((m) => ({ default: m.TokenStatsSection })),
+);
+const ToolStatsSection = lazy(() =>
+  import("./stats/ToolStatsSection.js").then((m) => ({ default: m.ToolStatsSection })),
+);
 
 interface SectionDef {
   id: SettingsSectionId;
@@ -56,6 +63,7 @@ const SECTIONS: SectionDef[] = [
   { id: "general", category: "basics", icon: Settings },
   { id: "appearance", category: "basics", icon: Palette },
   { id: "models", category: "basics", icon: Cpu },
+  { id: "archived", category: "basics", icon: Archive },
   { id: "browser", category: "basics", icon: Globe },
   { id: "computer", category: "basics", icon: Monitor },
   { id: "remote", category: "basics", icon: Server },
@@ -130,6 +138,8 @@ export function SettingsPage() {
         return <GeneralSection />;
       case "mobile":
         return <MobileSection />;
+      case "archived":
+        return <ArchivedSection />;
       case "appearance":
         return <AppearanceSection />;
       case "models":
@@ -161,9 +171,17 @@ export function SettingsPage() {
       case "hooks":
         return <HooksSection />;
       case "usage":
-        return <TokenStatsSection />;
+        return (
+          <Suspense fallback={<div className="py-12 text-center text-[13px] opacity-60">{msg.common.loading}</div>}>
+            <TokenStatsSection />
+          </Suspense>
+        );
       case "toolsUsage":
-        return <ToolStatsSection />;
+        return (
+          <Suspense fallback={<div className="py-12 text-center text-[13px] opacity-60">{msg.common.loading}</div>}>
+            <ToolStatsSection />
+          </Suspense>
+        );
       case "about":
         return <AboutSection />;
     }

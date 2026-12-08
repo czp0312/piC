@@ -87,11 +87,16 @@ export class PiRpcProcess {
   private readonly exitListeners = new Set<(code: number | null, signal: string | null) => void>();
   private reqCounter = 0;
   private closed = false;
+  private stderrTail = "";
 
   constructor(private readonly spec: PiRpcSpawnSpec) {}
 
   get isAlive(): boolean {
     return Boolean(this.child && !this.closed && this.child.exitCode === null);
+  }
+
+  get lastStderr(): string {
+    return this.stderrTail;
   }
 
   start(): void {
@@ -114,6 +119,7 @@ export class PiRpcProcess {
 
     child.stderr.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8");
+      this.stderrTail = (this.stderrTail + text).slice(-4000);
       for (const fn of this.stderrListeners) fn(text);
     });
 
@@ -127,7 +133,12 @@ export class PiRpcProcess {
       }
       this.closed = true;
       this.child = null;
-      this.rejectAllPending(new Error(`Pi RPC process exited (code=${code}, signal=${signal})`));
+      const trimmedStderr = this.stderrTail.trim();
+      const firstLine = trimmedStderr ? trimmedStderr.split(/\r?\n/)[0]?.trim() : "";
+      const exitMsg = firstLine
+        ? `Pi RPC process exited (code=${code}, signal=${signal}): ${firstLine}`
+        : `Pi RPC process exited (code=${code}, signal=${signal})`;
+      this.rejectAllPending(new Error(exitMsg));
       for (const fn of this.exitListeners) fn(code, signal);
     });
   }

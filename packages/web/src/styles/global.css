@@ -63,7 +63,9 @@ button,
 a,
 [role="button"],
 [role="switch"],
-[role="tab"] {
+[role="tab"],
+input,
+textarea {
   outline: none;
 }
 
@@ -71,11 +73,20 @@ button:focus-visible,
 a:focus-visible,
 [role="button"]:focus-visible,
 [role="switch"]:focus-visible,
-[role="tab"]:focus-visible,
-input:focus-visible,
-textarea:focus-visible {
+[role="tab"]:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+.pic-input-shell {
+  transition:
+    border-color var(--dur-micro) var(--ease-out),
+    box-shadow var(--dur-micro) var(--ease-out);
+}
+
+.pic-input-shell:focus-within {
+  border-color: var(--focus-rim) !important;
+  box-shadow: var(--focus-halo);
 }
 
 button:disabled,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_BUILTIN_PLUGINS } from "./automation.js";
 import { PermissionModeSchema, WorkflowModeSchema } from "./pi.js";
 
 export const LocalePreferenceSchema = z.enum(["system", "zh-CN", "en-US"]);
@@ -214,6 +215,7 @@ export const AppSettingsSchema = z.object({
   closeToTray: z.boolean().default(false),
   notificationsEnabled: z.boolean().default(true),
   memoryEnabled: z.boolean().default(true),
+  builtinPlugins: z.record(z.string(), z.boolean()).default(DEFAULT_BUILTIN_PLUGINS),
   skillMarketSources: z.array(MarketIndexSourceSchema).default(DEFAULT_SKILL_MARKET_SOURCES),
   mcpMarketSources: z.array(MarketIndexSourceSchema).default(DEFAULT_MCP_MARKET_SOURCES),
   modelRoles: ModelRolesSettingsSchema.default({

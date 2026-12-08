@@ -1,19 +1,30 @@
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Bot,
+  Clock,
   Download,
   ExternalLink,
   Loader2,
   Package,
   RefreshCw,
   Search,
+  Sliders,
+  Sparkles,
   Trash2,
+  Webhook,
   X,
 } from "lucide-react";
-import type { InstalledPackageInfo, MarketplacePackage, PackageCategory } from "@pic/protocol";
+import {
+  BUILTIN_PLUGIN_META,
+  type BuiltinPluginId,
+  type InstalledPackageInfo,
+  type MarketplacePackage,
+  type PackageCategory,
+} from "@pic/protocol";
 import { formatMsg } from "../../../i18n/index.js";
 import { useAppStore } from "../../../stores/appStore.js";
-import { SettingsCard } from "../../common/BrandMark.js";
+import { SettingsCard, ToggleSwitch } from "../../common/BrandMark.js";
 import { SegmentedControl } from "../../common/SegmentedControl.js";
 import { SelectDropdown } from "../../common/SelectDropdown.js";
 
@@ -24,12 +35,25 @@ const BUILTIN_IDS = [
   "builtin:llama.cpp",
 ] as const;
 
+const BUILTIN_PIC_ICONS: Record<BuiltinPluginId, typeof Sliders> = {
+  "pic-modes": Sliders,
+  "pic-hooks": Webhook,
+  "pic-scheduler": Clock,
+  "pic-bots": Bot,
+  "pic-auto-title": Sparkles,
+};
+
 export function PluginsSection() {
   const msg = useAppStore((s) => s.messages);
+  const appSettings = useAppStore((s) => s.appSettings);
+  const updateAppSettings = useAppStore((s) => s.updateAppSettings);
   const piSettings = useAppStore((s) => s.piSettings);
   const updatePiSettings = useAppStore((s) => s.updatePiSettings);
   const workspaces = useAppStore((s) => s.workspaces);
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
+  const openSettings = useAppStore((s) => s.openSettings);
+  const openScheduled = useAppStore((s) => s.openScheduled);
+  const openBots = useAppStore((s) => s.openBots);
   const rpc = useAppStore((s) => s.rpc);
   const pushToast = useAppStore((s) => s.pushToast);
 
@@ -171,7 +195,10 @@ export function PluginsSection() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: "installed", label: `${msg.settings.plugins.installedTab} (${installed.length})` },
+            {
+              value: "installed",
+              label: `${msg.settings.plugins.installedTab} (${installed.length + BUILTIN_PLUGIN_META.length})`,
+            },
             { value: "marketplace", label: msg.settings.plugins.marketplaceTab },
           ]}
         />
@@ -226,6 +253,99 @@ export function PluginsSection() {
 
       {tab === "installed" ? (
         <div key="installed" className="pic-view-enter space-y-4">
+          <SettingsCard
+            title={msg.settings.plugins.builtinPicTitle}
+            description={msg.settings.plugins.builtinPicDesc}
+          >
+            <div className="space-y-2">
+              {BUILTIN_PLUGIN_META.map((item) => {
+                const Icon = BUILTIN_PIC_ICONS[item.id];
+                const info = msg.settings.plugins.builtinList[item.id];
+                const enabled = appSettings.builtinPlugins?.[item.id] !== false;
+                const kindLabel =
+                  item.kind === "pi-extension"
+                    ? msg.settings.plugins.kindExtension
+                    : msg.settings.plugins.kindDaemon;
+
+                const handleOpenPluginTarget = () => {
+                  if (item.id === "pic-hooks") openSettings("hooks");
+                  else if (item.id === "pic-modes") openSettings("behavior");
+                  else if (item.id === "pic-auto-title") openSettings("models");
+                  else if (item.id === "pic-scheduler") openScheduled();
+                  else if (item.id === "pic-bots") openBots();
+                };
+
+                return (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-[12px]"
+                    style={{
+                      background: "var(--bg-surface-2)",
+                      border: "0.5px solid var(--border-1)",
+                    }}
+                  >
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <Icon className="mt-0.5 h-4 w-4 shrink-0" style={{ color: "var(--accent)" }} />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                            {info.name}
+                          </span>
+                          <span
+                            className="rounded px-1.5 py-0.5 font-mono text-[10px]"
+                            style={{ background: "var(--bg-overlay)", color: "var(--text-tertiary)" }}
+                          >
+                            {item.id}
+                          </span>
+                          <span
+                            className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                            style={{
+                              background:
+                                item.kind === "pi-extension"
+                                  ? "var(--pi-blue-tint)"
+                                  : "var(--accent-tint)",
+                              color:
+                                item.kind === "pi-extension"
+                                  ? "var(--pi-blue-strong)"
+                                  : "var(--accent)",
+                            }}
+                          >
+                            {kindLabel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
+                          {info.desc}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={handleOpenPluginTarget}
+                        className="macos-pill-btn px-2.5 py-1 text-[11px] font-medium hover:bg-[var(--bg-overlay)]"
+                        style={{
+                          border: "0.5px solid var(--border-2)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        {msg.settings.plugins.configure}
+                      </button>
+                      <ToggleSwitch
+                        checked={enabled}
+                        label={info.name}
+                        onChange={(next) => {
+                          const merged = { ...appSettings.builtinPlugins, [item.id]: next };
+                          void updateAppSettings({ builtinPlugins: merged });
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </SettingsCard>
+
           <SettingsCard title={msg.settings.plugins.manualInstall}>
             <div className="flex flex-wrap gap-2">
               <input

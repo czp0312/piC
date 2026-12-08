@@ -45,10 +45,12 @@ import {
 import type { PiConfigManager } from "../pi/pi-config.js";
 import type { PiSessionRuntime } from "../pi/session-runtime.js";
 import { parseSessionTranscript } from "../pi/session-scanner.js";
+import type { BotService } from "../services/bots.js";
 import type { CapabilitiesService } from "../services/capabilities.js";
 import type { MobilePairingService } from "../services/mobile-pairing.js";
 import type { RemoteDevicesService } from "../services/remote-devices.js";
 import { type PersonalizationFileKind, type ResourceService } from "../services/resources.js";
+import type { SchedulerService } from "../services/scheduler.js";
 import type { StatsService } from "../services/stats.js";
 import type { TerminalService } from "../services/terminal.js";
 import type { WorkspaceService } from "../services/workspace.js";
@@ -58,6 +60,8 @@ export interface DaemonServices {
   store: ConfigStore;
   piConfig: PiConfigManager;
   runtime: PiSessionRuntime;
+  bots: BotService;
+  scheduler: SchedulerService;
   marketplace: MarketplaceService;
   resources: ResourceService;
   stats: StatsService;
@@ -100,6 +104,15 @@ export class DaemonServer {
     this.unsubscribers.push(
       services.runtime.onSessionEvent((evt) => {
         this.broadcast(evt.topic, evt.payload, evt.sessionId);
+      }),
+      services.bots.onBotsChanged((bots) => {
+        this.broadcast("bots.changed", bots);
+      }),
+      services.scheduler.onTasksChanged((tasks) => {
+        this.broadcast("scheduler.tasks_changed", tasks);
+      }),
+      services.scheduler.onRunsChanged((runs) => {
+        this.broadcast("scheduler.runs_changed", runs);
       }),
       services.remoteDevices.onStatusChanged((status) => {
         this.broadcast("remote.status_changed", status);
@@ -162,6 +175,7 @@ export class DaemonServer {
     }
     this.sockets.clear();
     this.services.terminal.killAll();
+    this.services.scheduler.stop();
     await this.services.runtime.shutdownAll();
 
     if (this.wss) {
@@ -432,6 +446,10 @@ export class DaemonServer {
         return s.store.getAppSettings();
       case "settings.updateApp": {
         const next = s.store.updateAppSettings(p as Partial<AppSettings>);
+        if (p.builtinPlugins) {
+          s.resources.ensureManagedExtension();
+          s.scheduler.syncEnabled();
+        }
         this.broadcast("settings.app_updated", next);
         return next;
       }
@@ -589,6 +607,85 @@ export class DaemonServer {
         this.broadcast("session.archived_changed", { archivedIds });
         return { archivedIds };
       }
+      case "session.archiveBulk": {
+        const ids = Array.isArray(p.sessionIds) ? p.sessionIds.map(String) : [];
+        const current = new Set(s.store.getArchivedSessionIds());
+        for (const sid of ids) {
+          if (p.archived) current.add(sid);
+          else current.delete(sid);
+        }
+        const archivedIds = s.store.saveArchivedSessionIds(Array.from(current));
+        this.broadcast("session.archived_changed", { archivedIds });
+        return { archivedIds };
+      }
+      case "session.pin": {
+        const pinnedIds = s.store.setSessionPinned(String(p.sessionId), Boolean(p.pinned));
+        this.broadcast("session.pinned_changed", { pinnedIds });
+        return { pinnedIds };
+      }
+      case "session.rename":
+        await s.runtime.renameSession({
+          sessionId: String(p.sessionId),
+          sessionFile: p.sessionFile as string | undefined,
+          name: String(p.name ?? ""),
+        });
+        return { ok: true };
+      case "session.delete": {
+        const sid = String(p.sessionId);
+        const res = await s.runtime.deleteSession({
+          sessionId: sid,
+          sessionFile: p.sessionFile as string | undefined,
+        });
+        s.store.removeSessionMetadata(sid);
+        this.broadcast("session.deleted", { sessionIds: [sid] });
+        return res;
+      }
+      case "session.deleteBulk": {
+        const items = Array.isArray(p.items)
+          ? (p.items as Array<{ sessionId: string; sessionFile?: string }>)
+          : [];
+        const deletedIds: string[] = [];
+        for (const item of items) {
+          if (!item?.sessionId) continue;
+          await s.runtime.deleteSession({
+            sessionId: item.sessionId,
+            sessionFile: item.sessionFile,
+          });
+          s.store.removeSessionMetadata(item.sessionId);
+          deletedIds.push(item.sessionId);
+        }
+        this.broadcast("session.deleted", { sessionIds: deletedIds });
+        return { deletedIds };
+      }
+      case "session.migrateCwd": {
+        const opened = await s.runtime.migrateSessionCwd({
+          sessionId: p.sessionId as string | undefined,
+          sessionFile: String(p.sessionFile),
+          targetCwd: p.targetCwd as string | undefined,
+          workspaceId: p.workspaceId as string | undefined,
+          noProject: Boolean(p.noProject),
+        });
+        ctx.subscriptions.add(opened.sessionId);
+        return opened;
+      }
+      case "session.cloneFile": {
+        const cloned = await s.runtime.cloneDiskOrLiveSession({
+          sessionId: String(p.sessionId),
+          sessionFile: p.sessionFile as string | undefined,
+          workspaceId: p.workspaceId as string | undefined,
+          noProject: Boolean(p.noProject),
+          name: p.name as string | undefined,
+        });
+        if (cloned.newSessionId) {
+          ctx.subscriptions.add(cloned.newSessionId);
+        }
+        return cloned;
+      }
+      case "session.export":
+        return s.runtime.exportSession({
+          sessionId: p.sessionId as string | undefined,
+          sessionFile: p.sessionFile as string | undefined,
+        });
       case "session.setMode": {
         const sid = String(p.sessionId);
         return s.runtime.setSessionMode(sid, {
@@ -661,11 +758,14 @@ export class DaemonServer {
       case "pi.getForkMessages":
         return s.runtime.getForkMessages(String(p.sessionId));
       case "pi.getTree":
-        return s.runtime.getTree(String(p.sessionId));
+        return s.runtime.getTree(String(p.sessionId), p.sessionFile as string | undefined);
       case "pi.setSessionName":
         await s.runtime.setSessionName(String(p.sessionId), String(p.name ?? ""));
         return { ok: true };
       case "session.generateTitle": {
+        if (appSettings.builtinPlugins?.["pic-auto-title"] === false) {
+          return { skipped: true };
+        }
         const roleModel = appSettings.modelRoles?.titleModel ?? "";
         if (roleModel === "off") {
           return { skipped: true };
@@ -962,6 +1062,101 @@ export class DaemonServer {
       }
       case "mobile.disconnectClient":
         return { disconnected: s.mobilePairing.disconnectClient(String(p.clientId)) };
+
+      // --- Scheduler (Builtin Plugin) ---
+      case "scheduler.list":
+        return s.scheduler.listTasks();
+      case "scheduler.upsert":
+        return s.scheduler.upsertTask({
+          id: p.id as string | undefined,
+          title: String(p.title ?? ""),
+          prompt: String(p.prompt ?? ""),
+          enabled: p.enabled as boolean | undefined,
+          scheduleKind: (p.scheduleKind as "cron" | "interval" | "once") || "cron",
+          cron: p.cron as string | undefined,
+          intervalMinutes: p.intervalMinutes as number | undefined,
+          runAt: p.runAt as string | undefined,
+          delayMinutes: p.delayMinutes as number | undefined,
+          recurring: p.recurring as boolean | undefined,
+          maxRuns: p.maxRuns as number | undefined,
+          workspaceId: p.workspaceId as string | undefined,
+          cwd: p.cwd as string | undefined,
+          noProject: p.noProject as boolean | undefined,
+          botId: p.botId as string | undefined,
+          model: p.model as string | undefined,
+          thinkingLevel: p.thinkingLevel as ThinkingLevel | undefined,
+          permissionMode: p.permissionMode as PermissionMode | undefined,
+        });
+      case "scheduler.toggle":
+        return s.scheduler.toggleTask(String(p.id), Boolean(p.enabled));
+      case "scheduler.delete":
+        return s.scheduler.deleteTask(String(p.id));
+      case "scheduler.runNow":
+        return s.scheduler.runTaskNow(String(p.id));
+      case "scheduler.listRuns":
+        return s.scheduler.listRuns(p.taskId as string | undefined);
+
+      // --- Bots (Builtin Plugin) ---
+      case "bots.list":
+        return s.bots.listBots();
+      case "bots.upsert":
+        return s.bots.upsertBot({
+          id: p.id as string | undefined,
+          name: String(p.name ?? ""),
+          role: p.role as string | undefined,
+          portrait: p.portrait as
+            | "bean"
+            | "square"
+            | "cushion"
+            | "bun"
+            | "diamond"
+            | "arch"
+            | "riverStone"
+            | "pudding"
+            | undefined,
+          color: p.color as string | undefined,
+          delegationNote: p.delegationNote as string | undefined,
+          memoryEnabled: p.memoryEnabled as boolean | undefined,
+          workspaceId: p.workspaceId as string | undefined,
+          model: p.model as string | undefined,
+          thinkingLevel: p.thinkingLevel as ThinkingLevel | undefined,
+          permissionMode: p.permissionMode as PermissionMode | undefined,
+        });
+      case "bots.delete":
+        return s.bots.deleteBot(String(p.id));
+      case "bots.openChat": {
+        const opened = await s.bots.openBotChat(String(p.id), Boolean(p.resetSession));
+        ctx.subscriptions.add(opened.sessionId);
+        return opened;
+      }
+      case "bots.upsertMemory":
+        return s.bots.upsertMemory(String(p.botId), {
+          id: p.id as string | undefined,
+          category: p.category as
+            | "preferences"
+            | "facts"
+            | "events"
+            | "experience"
+            | "rules"
+            | undefined,
+          summary: String(p.summary ?? ""),
+          detail: p.detail as string | undefined,
+          importance: p.importance as number | undefined,
+          pinned: p.pinned as boolean | undefined,
+          archived: p.archived as boolean | undefined,
+        });
+      case "bots.deleteMemory":
+        return s.bots.deleteMemory(String(p.botId), String(p.memoryId));
+      case "bots.upsertSkill":
+        return s.bots.upsertSkill(String(p.botId), {
+          id: p.id as string | undefined,
+          name: String(p.name ?? ""),
+          description: p.description as string | undefined,
+          body: p.body as string | undefined,
+          enabled: p.enabled as boolean | undefined,
+        });
+      case "bots.deleteSkill":
+        return s.bots.deleteSkill(String(p.botId), String(p.skillId));
 
       default:
         throw new Error(`Unknown RPC method: ${method}`);

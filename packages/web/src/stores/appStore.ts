@@ -1,10 +1,14 @@
 import { create } from "zustand";
 import type { PicClient, ConnectionState } from "@pic/client";
 import {
+  DEFAULT_BUILTIN_PLUGINS,
   DEFAULT_MCP_MARKET_SOURCES,
   DEFAULT_SKILL_MARKET_SOURCES,
   getSupportedThinkingLevels,
   type AppSettings,
+  type BotMemoryItem,
+  type BotProfile,
+  type BotSkillItem,
   type ChatMessage,
   type ContentBlock,
   type ExtensionUiRequest,
@@ -18,6 +22,8 @@ import {
   type PiSettingsData,
   type RemoteDeviceProfile,
   type RemoteDeviceRuntimeStatus,
+  type ScheduledRunRecord,
+  type ScheduledTask,
   type ServerEvent,
   type ServerHelloOk,
   type SessionSummary,
@@ -33,6 +39,7 @@ export type SettingsCategoryId = "basics" | "agent" | "stats" | "about";
 export type SettingsSectionId =
   | "general"
   | "mobile"
+  | "archived"
   | "appearance"
   | "models"
   | "browser"
@@ -51,6 +58,8 @@ export type SettingsSectionId =
   | "usage"
   | "toolsUsage"
   | "about";
+
+export type ViewMode = "chat" | "settings" | "scheduled" | "bots";
 
 export type SidePaneTab = "git" | "files" | "context" | "terminal";
 
@@ -114,6 +123,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   closeToTray: false,
   notificationsEnabled: true,
   memoryEnabled: true,
+  builtinPlugins: DEFAULT_BUILTIN_PLUGINS,
   skillMarketSources: DEFAULT_SKILL_MARKET_SOURCES,
   mcpMarketSources: DEFAULT_MCP_MARKET_SOURCES,
   modelRoles: {
@@ -172,13 +182,18 @@ interface AppStoreState {
   activeWorkspaceId: string | null;
   noProjectMode: boolean;
   activeSessionId: string | null;
+  switchingSessionId: string | null;
   openSessions: Record<string, ActiveSessionBucket>;
+  scheduledTasks: ScheduledTask[];
+  scheduledRuns: ScheduledRunRecord[];
+  bots: BotProfile[];
+  activeBotId: string | null;
 
   sidebarCollapsed: boolean;
   sidebarWidth: number;
   sidePaneOpen: boolean;
   sidePaneTab: SidePaneTab;
-  viewMode: "chat" | "settings";
+  viewMode: ViewMode;
   settingsSection: SettingsSectionId;
   commandPaletteOpen: boolean;
   addProjectModalOpen: boolean;
@@ -195,6 +210,7 @@ interface AppStoreState {
   updatePiSettings: (patch: Partial<PiSettingsData>, scope?: "user" | "project") => Promise<void>;
 
   selectWorkspace: (id: string | null) => void;
+  renameWorkspace: (workspaceId: string, name: string) => Promise<void>;
   setNoProjectMode: (enabled: boolean) => void;
   openOrResumeSession: (params: {
     sessionId?: string;
@@ -220,6 +236,23 @@ interface AppStoreState {
   setSessionMode: (patch: { permissionMode?: PermissionMode; workflowMode?: WorkflowMode }) => Promise<void>;
   archiveWorkspace: (workspaceId: string, archived: boolean) => Promise<void>;
   archiveSession: (sessionId: string, archived: boolean) => Promise<void>;
+  restoreArchivedBulk: (sessionIds: string[], workspaceIds: string[]) => Promise<void>;
+  deleteArchivedBulk: (items: Array<{ sessionId: string; sessionFile?: string }>) => Promise<void>;
+  pinSession: (sessionId: string, pinned: boolean) => Promise<void>;
+  renameSession: (sessionId: string, name: string, sessionFile?: string) => Promise<void>;
+  deleteSession: (sessionId: string, sessionFile?: string) => Promise<void>;
+  cloneSession: (
+    sessionId: string,
+    options?: { sessionFile?: string; workspaceId?: string; noProject?: boolean; name?: string },
+  ) => Promise<void>;
+  exportSession: (sessionId: string, sessionFile?: string) => Promise<void>;
+  migrateSessionCwd: (params: {
+    sessionId?: string;
+    sessionFile: string;
+    targetCwd?: string;
+    workspaceId?: string;
+    noProject?: boolean;
+  }) => Promise<void>;
   forkFromMessage: (entryId: string) => Promise<void>;
   cloneActiveSession: () => Promise<void>;
   compactActiveSession: () => Promise<void>;
@@ -227,10 +260,33 @@ interface AppStoreState {
   regenerateActiveSessionTitle: () => Promise<void>;
   respondExtensionDialog: (sessionId: string, response: ExtensionUiResponse) => Promise<void>;
 
+  refreshScheduled: () => Promise<void>;
+  upsertScheduledTask: (input: Record<string, unknown>) => Promise<ScheduledTask>;
+  toggleScheduledTask: (id: string, enabled: boolean) => Promise<void>;
+  deleteScheduledTask: (id: string) => Promise<void>;
+  runScheduledTaskNow: (id: string) => Promise<void>;
+
+  refreshBots: () => Promise<void>;
+  upsertBot: (input: Record<string, unknown>) => Promise<BotProfile>;
+  deleteBot: (id: string) => Promise<void>;
+  openBotChat: (botId: string, resetSession?: boolean) => Promise<void>;
+  upsertBotMemory: (
+    botId: string,
+    input: Partial<BotMemoryItem> & { summary: string },
+  ) => Promise<void>;
+  deleteBotMemory: (botId: string, memoryId: string) => Promise<void>;
+  upsertBotSkill: (
+    botId: string,
+    input: Partial<BotSkillItem> & { name: string },
+  ) => Promise<void>;
+  deleteBotSkill: (botId: string, skillId: string) => Promise<void>;
+
   setSidebarCollapsed: (v: boolean) => void;
   setSidebarWidth: (width: number) => void;
   setSidePaneOpen: (v: boolean, tab?: SidePaneTab) => void;
   openSettings: (section?: SettingsSectionId) => void;
+  openScheduled: () => void;
+  openBots: (botId?: string) => void;
   closeSettings: () => void;
   setCommandPaletteOpen: (v: boolean) => void;
   setAddProjectModalOpen: (v: boolean) => void;
@@ -240,7 +296,11 @@ interface AppStoreState {
 }
 
 let eventsBound = false;
+let openSessionSeq = 0;
 const autoTitledSessionIds = new Set<string>();
+const bufferedStreamEvents = new Map<string, Array<Record<string, unknown>>>();
+const bufferedToolOutputs = new Map<string, Map<string, string>>();
+let streamRafId: number | null = null;
 
 function clampSidebarWidth(w: number): number {
   if (!Number.isFinite(w)) return 264;
@@ -306,7 +366,12 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   activeWorkspaceId: null,
   noProjectMode: false,
   activeSessionId: null,
+  switchingSessionId: null,
   openSessions: {},
+  scheduledTasks: [],
+  scheduledRuns: [],
+  bots: [],
+  activeBotId: null,
 
   sidebarCollapsed: false,
   sidebarWidth: readInitialSidebarWidth(),
@@ -373,13 +438,17 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   refreshAll: async () => {
     const { rpc } = get();
-    const [appSettings, piSettings, workspaces, remoteDevices, sessions] = await Promise.all([
-      rpc<AppSettings>("settings.getApp"),
-      rpc<PiSettingsData>("settings.getPi", { scope: "user" }),
-      rpc<WorkspaceEntry[]>("workspace.list"),
-      rpc<RemoteDeviceWithStatus[]>("remote.listDevices"),
-      rpc<SessionSummary[]>("session.list", { limit: 150 }),
-    ]);
+    const [appSettings, piSettings, workspaces, remoteDevices, sessions, scheduledTasks, scheduledRuns, bots] =
+      await Promise.all([
+        rpc<AppSettings>("settings.getApp"),
+        rpc<PiSettingsData>("settings.getPi", { scope: "user" }),
+        rpc<WorkspaceEntry[]>("workspace.list"),
+        rpc<RemoteDeviceWithStatus[]>("remote.listDevices"),
+        rpc<SessionSummary[]>("session.list", { limit: 150 }),
+        rpc<ScheduledTask[]>("scheduler.list").catch(() => []),
+        rpc<ScheduledRunRecord[]>("scheduler.listRuns").catch(() => []),
+        rpc<BotProfile[]>("bots.list").catch(() => []),
+      ]);
 
     const loc = resolveLocale(appSettings.locale);
     document.documentElement.lang = loc;
@@ -402,6 +471,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       workspaces,
       remoteDevices,
       sessions,
+      scheduledTasks,
+      scheduledRuns,
+      bots,
+      activeBotId: get().activeBotId ?? bots[0]?.id ?? null,
       activeWorkspaceId: validActiveWs,
     });
   },
@@ -449,6 +522,13 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({ activeWorkspaceId: id, noProjectMode: id === null });
   },
 
+  renameWorkspace: async (workspaceId, name) => {
+    const clean = name.trim();
+    if (!clean) return;
+    await get().rpc("workspace.update", { id: workspaceId, name: clean });
+    await get().refreshAll();
+  },
+
   setNoProjectMode: (enabled) => {
     set((s) => ({
       noProjectMode: enabled,
@@ -457,18 +537,31 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   openOrResumeSession: async (params) => {
+    const reqSeq = ++openSessionSeq;
     const useNoProject = Boolean(params.noProject);
-    const ws = !useNoProject && params.workspaceId
-      ? get().workspaces.find((w) => w.id === params.workspaceId)
-      : undefined;
+    const ws =
+      !useNoProject && params.workspaceId
+        ? get().workspaces.find((w) => w.id === params.workspaceId)
+        : undefined;
 
     if (params.sessionId && get().openSessions[params.sessionId]) {
       set((s) => ({
         viewMode: "chat",
+        switchingSessionId: null,
         noProjectMode: useNoProject ? true : params.workspaceId ? false : s.noProjectMode,
         activeWorkspaceId: useNoProject ? null : (params.workspaceId ?? s.activeWorkspaceId),
         activeSessionId: params.sessionId!,
       }));
+    } else if (params.sessionId) {
+      set((s) => ({
+        viewMode: "chat",
+        switchingSessionId: params.sessionId!,
+        noProjectMode: useNoProject ? true : params.workspaceId ? false : s.noProjectMode,
+        activeWorkspaceId: useNoProject ? null : (params.workspaceId ?? s.activeWorkspaceId),
+        activeSessionId: params.sessionId!,
+      }));
+    } else {
+      set({ viewMode: "chat", switchingSessionId: null });
     }
 
     let opened: {
@@ -496,21 +589,35 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         workflowMode: params.workflowMode ?? defaults.defaultWorkflowMode,
       });
     } catch (err) {
-      get().pushToast(err instanceof Error ? err.message : String(err), "error");
+      if (reqSeq === openSessionSeq) {
+        set({ switchingSessionId: null });
+        get().pushToast(err instanceof Error ? err.message : String(err), "error");
+      }
       return params.sessionId ?? "";
     }
 
-    const [modelsRes, cmdsRes, thinkingRes] = await Promise.all([
-      get()
-        .rpc<{ models: PiModel[] }>("pi.getModels", { sessionId: opened.sessionId })
-        .catch(() => ({ models: [] })),
-      get()
-        .rpc<{ commands: PiCommandInfo[] }>("pi.getCommands", { sessionId: opened.sessionId })
-        .catch(() => ({ commands: [] })),
-      get()
-        .rpc<{ levels: ThinkingLevel[] }>("pi.getThinkingLevels", { sessionId: opened.sessionId })
-        .catch(() => ({ levels: [] })),
-    ]);
+    if (reqSeq !== openSessionSeq) {
+      return opened.sessionId;
+    }
+
+    const isReadOnly = Boolean(opened.state.readOnly);
+    const [modelsRes, cmdsRes, thinkingRes] = isReadOnly
+      ? [{ models: [] }, { commands: [] }, { levels: [] as ThinkingLevel[] }]
+      : await Promise.all([
+          get()
+            .rpc<{ models: PiModel[] }>("pi.getModels", { sessionId: opened.sessionId })
+            .catch(() => ({ models: [] })),
+          get()
+            .rpc<{ commands: PiCommandInfo[] }>("pi.getCommands", { sessionId: opened.sessionId })
+            .catch(() => ({ commands: [] })),
+          get()
+            .rpc<{ levels: ThinkingLevel[] }>("pi.getThinkingLevels", { sessionId: opened.sessionId })
+            .catch(() => ({ levels: [] })),
+        ]);
+
+    if (reqSeq !== openSessionSeq) {
+      return opened.sessionId;
+    }
 
     const prevBucket = get().openSessions[opened.sessionId];
     const resolvedMessages =
@@ -552,6 +659,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
     set((s) => ({
       viewMode: "chat",
+      switchingSessionId: null,
       noProjectMode: useNoProject ? true : params.workspaceId ? false : s.noProjectMode,
       activeWorkspaceId: useNoProject ? null : (params.workspaceId ?? s.activeWorkspaceId),
       activeSessionId: opened.sessionId,
@@ -559,7 +667,6 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       availableModels: mergeModelCatalog(s.availableModels, modelsRes.models),
     }));
 
-    // Refresh sidebar session list
     const sessions = await get()
       .rpc<SessionSummary[]>("session.list", { limit: 150 })
       .catch(() => get().sessions);
@@ -764,6 +871,177 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }));
   },
 
+  restoreArchivedBulk: async (sessionIds, workspaceIds) => {
+    if (sessionIds.length > 0) {
+      await get().rpc("session.archiveBulk", { sessionIds, archived: false });
+    }
+    for (const wid of workspaceIds) {
+      await get().rpc("workspace.update", { id: wid, archived: false });
+    }
+    await get().refreshAll();
+  },
+
+  deleteArchivedBulk: async (items) => {
+    if (items.length === 0) return;
+    await get().rpc("session.deleteBulk", { items });
+    const ids = new Set(items.map((i) => i.sessionId));
+    set((s) => {
+      const nextOpen = { ...s.openSessions };
+      for (const sid of ids) delete nextOpen[sid];
+      return {
+        sessions: s.sessions.filter((item) => !ids.has(item.id)),
+        openSessions: nextOpen,
+        activeSessionId: s.activeSessionId && ids.has(s.activeSessionId) ? null : s.activeSessionId,
+      };
+    });
+  },
+
+  pinSession: async (sessionId, pinned) => {
+    await get().rpc("session.pin", { sessionId, pinned });
+    set((s) => ({
+      sessions: s.sessions
+        .map((item) => (item.id === sessionId ? { ...item, pinned } : item))
+        .toSorted((a, b) => {
+          if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+          return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+        }),
+    }));
+  },
+
+  renameSession: async (sessionId, name, sessionFile) => {
+    const clean = name.trim();
+    if (!clean) return;
+    await get().rpc("session.rename", { sessionId, sessionFile, name: clean });
+    set((s) => {
+      const b = s.openSessions[sessionId];
+      return {
+        sessions: s.sessions.map((item) => (item.id === sessionId ? { ...item, name: clean } : item)),
+        openSessions: b
+          ? { ...s.openSessions, [sessionId]: { ...b, state: { ...b.state, sessionName: clean } } }
+          : s.openSessions,
+      };
+    });
+  },
+
+  deleteSession: async (sessionId, sessionFile) => {
+    await get().rpc("session.delete", { sessionId, sessionFile });
+    set((s) => {
+      const nextOpen = { ...s.openSessions };
+      delete nextOpen[sessionId];
+      return {
+        sessions: s.sessions.filter((item) => item.id !== sessionId),
+        openSessions: nextOpen,
+        activeSessionId: s.activeSessionId === sessionId ? null : s.activeSessionId,
+      };
+    });
+  },
+
+  cloneSession: async (sessionId, options) => {
+    const res = await get().rpc<{
+      cancelled: boolean;
+      newSessionId?: string;
+      sessionFile?: string;
+      state?: PiSessionState;
+      transcript?: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
+    }>("session.cloneFile", {
+      sessionId,
+      sessionFile: options?.sessionFile,
+      workspaceId: options?.workspaceId,
+      noProject: options?.noProject,
+      name: options?.name,
+    });
+    if (res.cancelled || !res.newSessionId) return;
+
+    const bucket: ActiveSessionBucket = {
+      sessionId: res.newSessionId,
+      filePath: res.sessionFile ?? res.state?.sessionFile,
+      cwd: options?.noProject ? "" : "",
+      workspaceId: options?.noProject ? undefined : options?.workspaceId,
+      state: res.state ?? { isStreaming: false, isCompacting: false },
+      messages: res.transcript?.messages ?? [],
+      streamingMessage: null,
+      tools: {},
+      models: get().availableModels,
+      availableThinkingLevels: getSupportedThinkingLevels(res.state?.model),
+      commands: [],
+      stats: res.transcript?.stats ?? null,
+      queues: { steering: [], followUp: [] },
+      pendingDialogs: [],
+      statuses: {},
+      streamStartedAt: null,
+    };
+    set((s) => ({
+      viewMode: "chat",
+      activeSessionId: res.newSessionId!,
+      openSessions: { ...s.openSessions, [res.newSessionId!]: bucket },
+    }));
+    get().pushToast(get().messages.chat.clonedToast, "info");
+    const sessions = await get().rpc<SessionSummary[]>("session.list", { limit: 150 }).catch(() => get().sessions);
+    set({ sessions });
+  },
+
+  exportSession: async (sessionId, sessionFile) => {
+    const res = await get().rpc<{ filename: string; content: string; mimeType: string }>(
+      "session.export",
+      { sessionId, sessionFile },
+    );
+    const blob = new Blob([res.content], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = res.filename || "chat-export.md";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    get().pushToast(get().messages.chat.exportedToast, "info");
+  },
+
+  migrateSessionCwd: async (params) => {
+    const opened = await get().rpc<{
+      sessionId: string;
+      state: PiSessionState;
+      transcript: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
+      pendingDialogs: ExtensionUiRequest[];
+    }>("session.migrateCwd", params);
+
+    const [modelsRes, cmdsRes, thinkingRes] = await Promise.all([
+      get().rpc<{ models: PiModel[] }>("pi.getModels", { sessionId: opened.sessionId }).catch(() => ({ models: [] })),
+      get().rpc<{ commands: PiCommandInfo[] }>("pi.getCommands", { sessionId: opened.sessionId }).catch(() => ({ commands: [] })),
+      get().rpc<{ levels: ThinkingLevel[] }>("pi.getThinkingLevels", { sessionId: opened.sessionId }).catch(() => ({ levels: [] })),
+    ]);
+
+    const prev = get().openSessions[opened.sessionId];
+    const bucket: ActiveSessionBucket = {
+      sessionId: opened.sessionId,
+      filePath: opened.state.sessionFile || params.sessionFile,
+      cwd: params.targetCwd || "",
+      workspaceId: params.noProject ? undefined : params.workspaceId,
+      state: { ...opened.state, readOnly: false, missingCwd: undefined },
+      messages: opened.transcript?.messages ?? prev?.messages ?? [],
+      streamingMessage: null,
+      tools: {},
+      models: modelsRes.models.length > 0 ? modelsRes.models : (prev?.models ?? get().availableModels),
+      availableThinkingLevels:
+        thinkingRes.levels.length > 0 ? thinkingRes.levels : getSupportedThinkingLevels(opened.state.model),
+      commands: cmdsRes.commands,
+      stats: opened.transcript?.stats ?? prev?.stats ?? null,
+      queues: { steering: [], followUp: [] },
+      pendingDialogs: opened.pendingDialogs ?? [],
+      statuses: {},
+      streamStartedAt: null,
+    };
+
+    set((s) => ({
+      viewMode: "chat",
+      activeSessionId: opened.sessionId,
+      openSessions: { ...s.openSessions, [opened.sessionId]: bucket },
+    }));
+    get().pushToast(get().messages.chat.cwdMigratedToast, "info");
+    const sessions = await get().rpc<SessionSummary[]>("session.list", { limit: 150 }).catch(() => get().sessions);
+    set({ sessions });
+  },
+
   forkFromMessage: async (entryId) => {
     const sessionId = get().activeSessionId;
     if (!sessionId) return;
@@ -959,6 +1237,14 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       viewMode: "settings",
       settingsSection: section ?? s.settingsSection,
     })),
+  openScheduled: () => {
+    set({ viewMode: "scheduled" });
+    void get().refreshScheduled();
+  },
+  openBots: (botId) => {
+    set((s) => ({ viewMode: "bots", activeBotId: botId ?? s.activeBotId ?? s.bots[0]?.id ?? null }));
+    void get().refreshBots();
+  },
   closeSettings: () => set({ viewMode: "chat" }),
   setCommandPaletteOpen: (v) => set({ commandPaletteOpen: v }),
   setAddProjectModalOpen: (v) => set({ addProjectModalOpen: v }),
@@ -972,7 +1258,276 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
   dismissToast: (id) =>
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  refreshScheduled: async () => {
+    const [tasks, runs] = await Promise.all([
+      get().rpc<ScheduledTask[]>("scheduler.list").catch(() => get().scheduledTasks),
+      get().rpc<ScheduledRunRecord[]>("scheduler.listRuns").catch(() => get().scheduledRuns),
+    ]);
+    set({ scheduledTasks: tasks, scheduledRuns: runs });
+  },
+
+  upsertScheduledTask: async (input) => {
+    const saved = await get().rpc<ScheduledTask>("scheduler.upsert", input);
+    const tasks = await get().rpc<ScheduledTask[]>("scheduler.list").catch(() => get().scheduledTasks);
+    set({ scheduledTasks: tasks });
+    return saved;
+  },
+
+  toggleScheduledTask: async (id, enabled) => {
+    await get().rpc("scheduler.toggle", { id, enabled });
+    const tasks = await get().rpc<ScheduledTask[]>("scheduler.list").catch(() => get().scheduledTasks);
+    set({ scheduledTasks: tasks });
+  },
+
+  deleteScheduledTask: async (id) => {
+    const tasks = await get().rpc<ScheduledTask[]>("scheduler.delete", { id });
+    set({ scheduledTasks: tasks });
+  },
+
+  runScheduledTaskNow: async (id) => {
+    await get().rpc("scheduler.runNow", { id }, 300_000);
+    await get().refreshScheduled();
+    const sessions = await get().rpc<SessionSummary[]>("session.list", { limit: 150 }).catch(() => get().sessions);
+    set({ sessions });
+  },
+
+  refreshBots: async () => {
+    const bots = await get().rpc<BotProfile[]>("bots.list").catch(() => get().bots);
+    set((s) => ({ bots, activeBotId: s.activeBotId ?? bots[0]?.id ?? null }));
+  },
+
+  upsertBot: async (input) => {
+    const bot = await get().rpc<BotProfile>("bots.upsert", input);
+    const bots = await get().rpc<BotProfile[]>("bots.list").catch(() => get().bots);
+    set({ bots, activeBotId: bot.id });
+    return bot;
+  },
+
+  deleteBot: async (id) => {
+    const bots = await get().rpc<BotProfile[]>("bots.delete", { id });
+    set((s) => ({
+      bots,
+      activeBotId: s.activeBotId === id ? (bots[0]?.id ?? null) : s.activeBotId,
+    }));
+  },
+
+  openBotChat: async (botId, resetSession = false) => {
+    const opened = await get().rpc<{
+      sessionId: string;
+      state: PiSessionState;
+      transcript: { messages: ChatMessage[]; stats: PiSessionStats; name?: string } | null;
+      pendingDialogs: ExtensionUiRequest[];
+    }>("bots.openChat", { id: botId, resetSession });
+
+    const [modelsRes, cmdsRes, thinkingRes] = await Promise.all([
+      get().rpc<{ models: PiModel[] }>("pi.getModels", { sessionId: opened.sessionId }).catch(() => ({ models: [] })),
+      get().rpc<{ commands: PiCommandInfo[] }>("pi.getCommands", { sessionId: opened.sessionId }).catch(() => ({ commands: [] })),
+      get().rpc<{ levels: ThinkingLevel[] }>("pi.getThinkingLevels", { sessionId: opened.sessionId }).catch(() => ({ levels: [] })),
+    ]);
+
+    const bot = get().bots.find((b) => b.id === botId);
+    const bucket: ActiveSessionBucket = {
+      sessionId: opened.sessionId,
+      filePath: opened.state.sessionFile,
+      cwd: "",
+      workspaceId: bot?.workspaceId,
+      state: { ...opened.state, botId },
+      messages: opened.transcript?.messages ?? [],
+      streamingMessage: null,
+      tools: {},
+      models: modelsRes.models.length > 0 ? modelsRes.models : get().availableModels,
+      availableThinkingLevels:
+        thinkingRes.levels.length > 0 ? thinkingRes.levels : getSupportedThinkingLevels(opened.state.model),
+      commands: cmdsRes.commands,
+      stats: opened.transcript?.stats ?? null,
+      queues: { steering: [], followUp: [] },
+      pendingDialogs: opened.pendingDialogs ?? [],
+      statuses: {},
+      streamStartedAt: null,
+    };
+
+    set((s) => ({
+      viewMode: "chat",
+      activeSessionId: opened.sessionId,
+      noProjectMode: !bot?.workspaceId,
+      activeWorkspaceId: bot?.workspaceId ?? null,
+      openSessions: { ...s.openSessions, [opened.sessionId]: bucket },
+    }));
+    void get().refreshBots();
+  },
+
+  upsertBotMemory: async (botId, input) => {
+    await get().rpc("bots.upsertMemory", { ...input, botId });
+    await get().refreshBots();
+  },
+
+  deleteBotMemory: async (botId, memoryId) => {
+    await get().rpc("bots.deleteMemory", { botId, memoryId });
+    await get().refreshBots();
+  },
+
+  upsertBotSkill: async (botId, input) => {
+    await get().rpc("bots.upsertSkill", { ...input, botId });
+    await get().refreshBots();
+  },
+
+  deleteBotSkill: async (botId, skillId) => {
+    await get().rpc("bots.deleteSkill", { botId, skillId });
+    await get().refreshBots();
+  },
 }));
+
+function applyMessageUpdateEvent(
+  streamingMessage: ChatMessage,
+  record: Record<string, unknown>,
+): ChatMessage {
+  const ev = record.assistantMessageEvent as {
+    type: string;
+    contentIndex?: number;
+    delta?: string;
+    content?: string;
+    id?: string;
+    toolName?: string;
+    toolCall?: { id: string; name: string; arguments: Record<string, unknown> };
+  };
+  const blocks: ContentBlock[] = Array.isArray(streamingMessage.content)
+    ? [...streamingMessage.content]
+    : [];
+  const idx = ev.contentIndex ?? 0;
+
+  if (ev.type === "text_start") {
+    blocks[idx] = { type: "text", text: "" };
+  } else if (ev.type === "text_delta") {
+    const cur = blocks[idx];
+    const prev = cur?.type === "text" ? cur.text : "";
+    blocks[idx] = { type: "text", text: prev + (ev.delta ?? "") };
+  } else if (ev.type === "text_end" && typeof ev.content === "string") {
+    blocks[idx] = { type: "text", text: ev.content };
+  } else if (ev.type === "thinking_start") {
+    blocks[idx] = { type: "thinking", thinking: "" };
+  } else if (ev.type === "thinking_delta") {
+    const cur = blocks[idx];
+    const prev = cur?.type === "thinking" ? cur.thinking : "";
+    blocks[idx] = { type: "thinking", thinking: prev + (ev.delta ?? "") };
+  } else if (ev.type === "thinking_end" && typeof ev.content === "string") {
+    blocks[idx] = { type: "thinking", thinking: ev.content };
+  } else if (ev.type === "toolcall_start" && ev.id && ev.toolName) {
+    blocks[idx] = { type: "toolCall", id: ev.id, name: ev.toolName, arguments: {} };
+  } else if (ev.type === "toolcall_end" && ev.toolCall) {
+    blocks[idx] = {
+      type: "toolCall",
+      id: ev.toolCall.id,
+      name: ev.toolCall.name,
+      arguments: ev.toolCall.arguments ?? {},
+    };
+  }
+
+  return {
+    ...streamingMessage,
+    content: blocks.filter(Boolean),
+    usage: (record.usage as ChatMessage["usage"]) ?? streamingMessage.usage,
+  };
+}
+
+function flushStreamBuffers(
+  set: (fn: (s: AppStoreState) => Partial<AppStoreState> | AppStoreState) => void,
+  onlySessionId?: string,
+): void {
+  if (streamRafId !== null) {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(streamRafId);
+    } else {
+      clearTimeout(streamRafId);
+    }
+    streamRafId = null;
+  }
+
+  const targetSessionIds = onlySessionId
+    ? [onlySessionId]
+    : Array.from(new Set([...bufferedStreamEvents.keys(), ...bufferedToolOutputs.keys()]));
+
+  if (targetSessionIds.length === 0) return;
+
+  const eventsBySid = new Map<string, Array<Record<string, unknown>>>();
+  const toolsBySid = new Map<string, Map<string, string>>();
+  let hasWork = false;
+
+  for (const sid of targetSessionIds) {
+    const evs = bufferedStreamEvents.get(sid);
+    if (evs && evs.length > 0) {
+      eventsBySid.set(sid, evs);
+      bufferedStreamEvents.delete(sid);
+      hasWork = true;
+    }
+    const tools = bufferedToolOutputs.get(sid);
+    if (tools && tools.size > 0) {
+      toolsBySid.set(sid, tools);
+      bufferedToolOutputs.delete(sid);
+      hasWork = true;
+    }
+  }
+
+  if (!hasWork) return;
+
+  set((s) => {
+    const nextOpen = { ...s.openSessions };
+    let changed = false;
+
+    for (const sid of targetSessionIds) {
+      const bucket = nextOpen[sid];
+      if (!bucket) continue;
+      let nextStreaming = bucket.streamingMessage;
+      const evs = eventsBySid.get(sid);
+      if (evs && nextStreaming) {
+        for (const rec of evs) {
+          nextStreaming = applyMessageUpdateEvent(nextStreaming, rec);
+        }
+        changed = true;
+      }
+
+      let nextTools = bucket.tools;
+      const tools = toolsBySid.get(sid);
+      if (tools && tools.size > 0) {
+        nextTools = { ...bucket.tools };
+        for (const [callId, output] of tools.entries()) {
+          const existing = nextTools[callId];
+          if (existing) {
+            nextTools[callId] = { ...existing, output };
+            changed = true;
+          }
+        }
+      }
+
+      if (nextStreaming !== bucket.streamingMessage || nextTools !== bucket.tools) {
+        nextOpen[sid] = {
+          ...bucket,
+          streamingMessage: nextStreaming,
+          tools: nextTools,
+        };
+      }
+    }
+
+    return changed ? { openSessions: nextOpen } : s;
+  });
+}
+
+function scheduleStreamFlush(
+  set: (fn: (s: AppStoreState) => Partial<AppStoreState> | AppStoreState) => void,
+): void {
+  if (streamRafId !== null) return;
+  if (typeof requestAnimationFrame === "function") {
+    streamRafId = requestAnimationFrame(() => {
+      streamRafId = null;
+      flushStreamBuffers(set);
+    });
+  } else {
+    streamRafId = setTimeout(() => {
+      streamRafId = null;
+      flushStreamBuffers(set);
+    }, 16) as unknown as number;
+  }
+}
 
 function handleServerEvent(
   evt: ServerEvent,
@@ -1003,6 +1558,55 @@ function handleServerEvent(
         })),
       }));
     }
+    return;
+  }
+
+  if (evt.topic === "session.pinned_changed") {
+    const payload = evt.payload as { pinnedIds?: string[] };
+    if (Array.isArray(payload.pinnedIds)) {
+      const pinnedSet = new Set(payload.pinnedIds);
+      set((s) => ({
+        sessions: s.sessions
+          .map((item) => ({ ...item, pinned: pinnedSet.has(item.id) }))
+          .toSorted((a, b) => {
+            if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+            return (b.updatedAt || "").localeCompare(a.updatedAt || "");
+          }),
+      }));
+    }
+    return;
+  }
+
+  if (evt.topic === "session.deleted") {
+    const payload = evt.payload as { sessionIds?: string[] };
+    if (Array.isArray(payload.sessionIds)) {
+      const deletedSet = new Set(payload.sessionIds);
+      set((s) => {
+        const nextOpen = { ...s.openSessions };
+        for (const sid of deletedSet) delete nextOpen[sid];
+        return {
+          sessions: s.sessions.filter((item) => !deletedSet.has(item.id)),
+          openSessions: nextOpen,
+          activeSessionId:
+            s.activeSessionId && deletedSet.has(s.activeSessionId) ? null : s.activeSessionId,
+        };
+      });
+    }
+    return;
+  }
+
+  if (evt.topic === "scheduler.tasks_changed") {
+    set(() => ({ scheduledTasks: evt.payload as ScheduledTask[] }));
+    return;
+  }
+
+  if (evt.topic === "scheduler.runs_changed") {
+    set(() => ({ scheduledRuns: evt.payload as ScheduledRunRecord[] }));
+    return;
+  }
+
+  if (evt.topic === "bots.changed") {
+    set(() => ({ bots: evt.payload as BotProfile[] }));
     return;
   }
 
@@ -1084,6 +1688,44 @@ function handleServerEvent(
   if (evt.topic !== "pi.event") return;
   const record = evt.payload as Record<string, unknown>;
   const type = String(record.type ?? "");
+
+  // Batch high-frequency delta updates cleanly via requestAnimationFrame (~60fps max render rate)
+  if (type === "message_update" && record.assistantMessageEvent) {
+    const ev = record.assistantMessageEvent as { type?: string };
+    if (ev.type === "text_delta" || ev.type === "thinking_delta") {
+      const queue = bufferedStreamEvents.get(sessionId) ?? [];
+      queue.push(record);
+      bufferedStreamEvents.set(sessionId, queue);
+      scheduleStreamFlush(set);
+      return;
+    }
+  }
+
+  if (type === "tool_execution_update") {
+    const id = String(record.toolCallId ?? "");
+    const partial = record.partialResult as { content?: Array<{ type: string; text?: string }> } | undefined;
+    const text = partial?.content
+      ?.filter((c) => c.type === "text" && c.text)
+      .map((c) => c.text)
+      .join("\n") ?? "";
+    if (id && text) {
+      const map = bufferedToolOutputs.get(sessionId) ?? new Map<string, string>();
+      map.set(id, text);
+      bufferedToolOutputs.set(sessionId, map);
+      scheduleStreamFlush(set);
+    }
+    return;
+  }
+
+  // Synchronously flush pending buffered deltas before lifecycle boundaries
+  if (
+    type === "message_end" ||
+    type === "tool_execution_end" ||
+    type === "agent_settled" ||
+    type === "message_start"
+  ) {
+    flushStreamBuffers(set, sessionId);
+  }
 
   set((s) => {
     const b = s.openSessions[sessionId];
@@ -1203,57 +1845,12 @@ function handleServerEvent(
     }
 
     if (type === "message_update" && record.assistantMessageEvent && b.streamingMessage) {
-      const ev = record.assistantMessageEvent as {
-        type: string;
-        contentIndex?: number;
-        delta?: string;
-        content?: string;
-        id?: string;
-        toolName?: string;
-        toolCall?: { id: string; name: string; arguments: Record<string, unknown> };
-      };
-      const blocks: ContentBlock[] = Array.isArray(b.streamingMessage.content)
-        ? [...b.streamingMessage.content]
-        : [];
-      const idx = ev.contentIndex ?? 0;
-
-      if (ev.type === "text_start") {
-        blocks[idx] = { type: "text", text: "" };
-      } else if (ev.type === "text_delta") {
-        const cur = blocks[idx];
-        const prev = cur?.type === "text" ? cur.text : "";
-        blocks[idx] = { type: "text", text: prev + (ev.delta ?? "") };
-      } else if (ev.type === "text_end" && typeof ev.content === "string") {
-        blocks[idx] = { type: "text", text: ev.content };
-      } else if (ev.type === "thinking_start") {
-        blocks[idx] = { type: "thinking", thinking: "" };
-      } else if (ev.type === "thinking_delta") {
-        const cur = blocks[idx];
-        const prev = cur?.type === "thinking" ? cur.thinking : "";
-        blocks[idx] = { type: "thinking", thinking: prev + (ev.delta ?? "") };
-      } else if (ev.type === "thinking_end" && typeof ev.content === "string") {
-        blocks[idx] = { type: "thinking", thinking: ev.content };
-      } else if (ev.type === "toolcall_start" && ev.id && ev.toolName) {
-        blocks[idx] = { type: "toolCall", id: ev.id, name: ev.toolName, arguments: {} };
-      } else if (ev.type === "toolcall_end" && ev.toolCall) {
-        blocks[idx] = {
-          type: "toolCall",
-          id: ev.toolCall.id,
-          name: ev.toolCall.name,
-          arguments: ev.toolCall.arguments ?? {},
-        };
-      }
-
       return {
         openSessions: {
           ...s.openSessions,
           [sessionId]: {
             ...b,
-            streamingMessage: {
-              ...b.streamingMessage,
-              content: blocks.filter(Boolean),
-              usage: (record.usage as ChatMessage["usage"]) ?? b.streamingMessage.usage,
-            },
+            streamingMessage: applyMessageUpdateEvent(b.streamingMessage, record),
           },
         },
       };

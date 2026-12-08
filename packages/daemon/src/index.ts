@@ -6,9 +6,11 @@ import { PiConfigManager } from "./pi/pi-config.js";
 import { PiSessionRuntime } from "./pi/session-runtime.js";
 import { DaemonServer } from "./server/ws-router.js";
 import { CapabilitiesService } from "./services/capabilities.js";
+import { BotService } from "./services/bots.js";
 import { MobilePairingService } from "./services/mobile-pairing.js";
 import { buildRemotePiSpawnSpec, RemoteDevicesService } from "./services/remote-devices.js";
 import { ResourceService } from "./services/resources.js";
+import { SchedulerService } from "./services/scheduler.js";
 import { StatsService } from "./services/stats.js";
 import { TerminalService } from "./services/terminal.js";
 import { WorkspaceService } from "./services/workspace.js";
@@ -23,10 +25,12 @@ export * from "./pi/pi-config.js";
 export * from "./pi/session-runtime.js";
 export * from "./pi/session-scanner.js";
 export * from "./server/ws-router.js";
+export * from "./services/bots.js";
 export * from "./services/capabilities.js";
 export * from "./services/mobile-pairing.js";
 export * from "./services/remote-devices.js";
 export * from "./services/resources.js";
+export * from "./services/scheduler.js";
 export * from "./services/stats.js";
 export * from "./services/terminal.js";
 export * from "./services/workspace.js";
@@ -67,6 +71,8 @@ export async function startDaemon(options: CreateDaemonOptions = {}): Promise<{
     getPiBinaryPath: () => store.getAppSettings().piBinaryPath,
     resolveWorkspace: (id) => workspaces.getWorkspace(id),
     getArchivedSessionIds: () => store.getArchivedSessionIds(),
+    getPinnedSessionIds: () => store.getPinnedSessionIds(),
+    getBotBySessionId: (sid) => store.getBots().find((b) => b.mainSessionId === sid)?.id,
     getScratchpadDir: () => store.getScratchpadDir(),
     getSessionModesPath: () => store.getSessionModesPath(),
     getSessionMode: (sid) => store.getSessionMode(sid),
@@ -85,11 +91,21 @@ export async function startDaemon(options: CreateDaemonOptions = {}): Promise<{
     },
   });
 
+  const bots = new BotService(store, runtime, (id) => workspaces.getWorkspace(id));
+  const scheduler = new SchedulerService(store, runtime, {
+    resolveWorkspace: (id) => workspaces.getWorkspace(id),
+    getBot: (botId) => bots.getBot(botId),
+    writeBotPromptFile: (bot) => bots.writeBotPromptFile(bot),
+  });
+  scheduler.start();
+
   const server = new DaemonServer({
     version: options.version ?? "0.1.0",
     store,
     piConfig,
     runtime,
+    bots,
+    scheduler,
     marketplace,
     resources,
     stats,

@@ -110,9 +110,11 @@ function TreeBranchNodeRow({
 
 export function BranchDrawer({
   sessionId,
+  sessionFile,
   onClose,
 }: {
   sessionId: string;
+  sessionFile?: string;
   onClose: () => void;
 }) {
   const msg = useAppStore((s) => s.messages);
@@ -127,7 +129,7 @@ export function BranchDrawer({
   async function loadTree() {
     setLoading(true);
     try {
-      const res = await rpc<TreePayload>("pi.getTree", { sessionId });
+      const res = await rpc<TreePayload>("pi.getTree", { sessionId, sessionFile });
       setData(res);
     } finally {
       setLoading(false);
@@ -136,13 +138,13 @@ export function BranchDrawer({
 
   useEffect(() => {
     void loadTree();
-  }, [sessionId]);
+  }, [sessionId, sessionFile]);
 
   return (
     <div
       className="macos-glass pic-drawer-right-enter flex h-full w-80 shrink-0 flex-col overflow-hidden rounded-[18px]"
       style={{
-        background: "var(--bg-panel)",
+        background: "var(--bg-sidebar)",
         border: "1px solid var(--border-1)",
         boxShadow: "var(--shadow-card)",
       }}

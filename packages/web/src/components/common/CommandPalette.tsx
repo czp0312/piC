@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CornerDownLeft, Folder, MessageSquare, Search, X } from "lucide-react";
+import { Archive, Bot, Clock, CornerDownLeft, Download, Folder, MessageSquare, Search, X } from "lucide-react";
 import { formatMsg } from "../../i18n/index.js";
 import { useAppStore } from "../../stores/appStore.js";
 
@@ -9,7 +9,12 @@ export function CommandPalette() {
   const msg = useAppStore((s) => s.messages);
   const sessions = useAppStore((s) => s.sessions);
   const workspaces = useAppStore((s) => s.workspaces);
+  const activeSessionId = useAppStore((s) => s.activeSessionId);
   const openOrResumeSession = useAppStore((s) => s.openOrResumeSession);
+  const openScheduled = useAppStore((s) => s.openScheduled);
+  const openBots = useAppStore((s) => s.openBots);
+  const openSettings = useAppStore((s) => s.openSettings);
+  const exportSession = useAppStore((s) => s.exportSession);
 
   const [mounted, setMounted] = useState(open);
   const [closing, setClosing] = useState(false);
@@ -162,6 +167,60 @@ export function CommandPalette() {
         </div>
 
         <div className="max-h-96 overflow-y-auto p-2">
+          {!query.trim() && (
+            <div className="mb-2 flex flex-wrap gap-1.5 px-1 pb-2" style={{ borderBottom: "0.5px solid var(--divider)" }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  openScheduled();
+                }}
+                className="macos-pill-btn flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] hover:bg-[var(--hover-bg)]"
+                style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)", color: "var(--text-secondary)" }}
+              >
+                <Clock className="h-3 w-3" style={{ color: "var(--pi-blue)" }} />
+                <span>{msg.palette.quickScheduled}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  openBots();
+                }}
+                className="macos-pill-btn flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] hover:bg-[var(--hover-bg)]"
+                style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)", color: "var(--text-secondary)" }}
+              >
+                <Bot className="h-3 w-3" style={{ color: "var(--accent)" }} />
+                <span>{msg.palette.quickBots}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  openSettings("archived");
+                }}
+                className="macos-pill-btn flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] hover:bg-[var(--hover-bg)]"
+                style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)", color: "var(--text-secondary)" }}
+              >
+                <Archive className="h-3 w-3" style={{ color: "var(--text-tertiary)" }} />
+                <span>{msg.palette.quickArchived}</span>
+              </button>
+              {activeSessionId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    void exportSession(activeSessionId);
+                  }}
+                  className="macos-pill-btn flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] hover:bg-[var(--hover-bg)]"
+                  style={{ background: "var(--bg-surface-2)", border: "0.5px solid var(--border-1)", color: "var(--text-secondary)" }}
+                >
+                  <Download className="h-3 w-3" style={{ color: "var(--status-online)" }} />
+                  <span>{msg.palette.quickExport}</span>
+                </button>
+              )}
+            </div>
+          )}
           {chatItems.length === 0 ? (
             <div className="p-8 text-center text-[13px]" style={{ color: "var(--text-tertiary)" }}>
               {msg.palette.noResults}

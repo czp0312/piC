@@ -23,6 +23,28 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
-    chunkSizeWarningLimit: 1200,
+    chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const norm = id.replace(/\\/g, "/");
+          if (norm.includes("/node_modules/recharts/") || norm.includes("/node_modules/d3-")) {
+            return "vendor-charts";
+          }
+          if (
+            norm.includes("/node_modules/react-markdown/") ||
+            norm.includes("/node_modules/remark-") ||
+            norm.includes("/node_modules/unified/") ||
+            norm.includes("/node_modules/highlight.js/")
+          ) {
+            return "vendor-markdown";
+          }
+          if (norm.includes("/node_modules/lucide-react/")) {
+            return "vendor-icons";
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlertCircle,
   Archive,
-  ArchiveRestore,
   Box,
   ChevronDown,
   ChevronRight,
+  Clock,
+  Copy,
+  Download,
   Folder,
   FolderOpen,
+  GitBranch,
   Languages,
   Loader2,
   MessageSquare,
@@ -15,6 +19,7 @@ import {
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Pin,
   PinOff,
   Plus,
@@ -27,9 +32,10 @@ import {
   Terminal,
   Trash2,
 } from "lucide-react";
-import type { SessionSummary, WorkspaceEntry } from "@pic/protocol";
-import { formatMsg } from "../../i18n/index.js";
+import type { BotProfile, SessionSummary, WorkspaceEntry } from "@pic/protocol";
+import { formatMsg, type TranslationDict } from "../../i18n/index.js";
 import { useAppStore } from "../../stores/appStore.js";
+import { BotPortrait } from "../bots/BotPortrait.js";
 import { BrandPiLogo } from "../common/BrandMark.js";
 
 interface ProjectMenuState {
@@ -37,6 +43,135 @@ interface ProjectMenuState {
   top: number;
   left: number;
 }
+
+interface SessionMenuState {
+  session: SessionSummary;
+  workspace?: WorkspaceEntry;
+  noProject: boolean;
+  top: number;
+  left: number;
+}
+
+const SessionRow = memo(function SessionRow({
+  sess,
+  active,
+  menuOpen,
+  isRenaming,
+  msg,
+  onSelect,
+  onOpenMenu,
+  onCommitRename,
+  onCancelRename,
+}: {
+  sess: SessionSummary;
+  active: boolean;
+  menuOpen: boolean;
+  isRenaming: boolean;
+  msg: TranslationDict;
+  onSelect: () => void;
+  onOpenMenu: (x: number, y: number) => void;
+  onCommitRename: (nextName: string) => void;
+  onCancelRename: () => void;
+}) {
+  const label = sess.name || sess.firstPrompt || msg.sidebar.newSession;
+  const [draft, setDraft] = useState(label);
+
+  useEffect(() => {
+    if (isRenaming) setDraft(label);
+  }, [isRenaming, label]);
+
+  if (isRenaming) {
+    return (
+      <div className="px-1 py-0.5">
+        <input
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => {
+            if (draft.trim() && draft.trim() !== label) {
+              onCommitRename(draft.trim());
+            } else {
+              onCancelRename();
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              if (draft.trim()) onCommitRename(draft.trim());
+              else onCancelRename();
+            } else if (e.key === "Escape") {
+              onCancelRename();
+            }
+          }}
+          className="pic-input-shell h-7 w-full rounded-[8px] px-2 text-[12px]"
+          style={{
+            background: "var(--bg-input)",
+            border: "1px solid var(--focus-rim)",
+            color: "var(--text-primary)",
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onOpenMenu(e.clientX, e.clientY);
+      }}
+      className="group/sess relative flex items-center rounded-[9px] transition-colors hover:bg-[var(--hover-bg)]"
+      style={{
+        background: active ? "var(--accent-tint)" : undefined,
+      }}
+    >
+      <button
+        type="button"
+        title={sess.cwdMissing ? `${label} (${msg.sidebar.cwdMissingHint})` : label}
+        onClick={onSelect}
+        className="flex h-7.5 min-w-0 flex-1 items-center gap-1.5 px-2 text-left text-[12px]"
+        style={{
+          color: active ? "var(--text-primary)" : "var(--text-secondary)",
+          fontWeight: active ? 500 : 400,
+        }}
+      >
+        <span
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${sess.isRunning ? "animate-pulse" : ""}`}
+          style={{
+            background: sess.isRunning
+              ? "var(--accent)"
+              : active
+                ? "var(--pi-blue)"
+                : "transparent",
+            border: sess.isRunning || active ? "none" : "1px solid var(--text-tertiary)",
+          }}
+        />
+        {sess.pinned && (
+          <Pin className="h-2.5 w-2.5 shrink-0" style={{ color: "var(--pi-gold-ink)" }} />
+        )}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {sess.cwdMissing && (
+          <AlertCircle className="h-3 w-3 shrink-0 opacity-65" style={{ color: "var(--pi-gold-ink)" }} />
+        )}
+      </button>
+
+      <button
+        type="button"
+        title={msg.sidebar.moreActions}
+        onClick={(e) => {
+          e.stopPropagation();
+          const rect = e.currentTarget.getBoundingClientRect();
+          onOpenMenu(rect.left, rect.bottom + 6);
+        }}
+        className={`mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-opacity hover:bg-[var(--bg-overlay)] ${
+          menuOpen ? "opacity-100" : "opacity-0 group-hover/sess:opacity-100"
+        }`}
+        style={{ color: "var(--text-tertiary)" }}
+      >
+        <MoreHorizontal className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+});
 
 export function Sidebar() {
   const msg = useAppStore((s) => s.messages);
@@ -46,6 +181,10 @@ export function Sidebar() {
   const workspaces = useAppStore((s) => s.workspaces);
   const remoteDevices = useAppStore((s) => s.remoteDevices);
   const sessions = useAppStore((s) => s.sessions);
+  const scheduledTasks = useAppStore((s) => s.scheduledTasks);
+  const bots = useAppStore((s) => s.bots);
+  const activeBotId = useAppStore((s) => s.activeBotId);
+  const viewMode = useAppStore((s) => s.viewMode);
   const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const noProjectMode = useAppStore((s) => s.noProjectMode);
   const activeSessionId = useAppStore((s) => s.activeSessionId);
@@ -54,11 +193,20 @@ export function Sidebar() {
   const resolvedLocale = useAppStore((s) => s.resolvedLocale);
 
   const selectWorkspace = useAppStore((s) => s.selectWorkspace);
+  const renameWorkspace = useAppStore((s) => s.renameWorkspace);
   const createNewSession = useAppStore((s) => s.createNewSessionInWorkspace);
   const openOrResumeSession = useAppStore((s) => s.openOrResumeSession);
   const archiveWorkspace = useAppStore((s) => s.archiveWorkspace);
   const archiveSession = useAppStore((s) => s.archiveSession);
+  const pinSession = useAppStore((s) => s.pinSession);
+  const renameSession = useAppStore((s) => s.renameSession);
+  const deleteSession = useAppStore((s) => s.deleteSession);
+  const cloneSession = useAppStore((s) => s.cloneSession);
+  const exportSession = useAppStore((s) => s.exportSession);
   const openSettings = useAppStore((s) => s.openSettings);
+  const openScheduled = useAppStore((s) => s.openScheduled);
+  const openBots = useAppStore((s) => s.openBots);
+  const openBotChat = useAppStore((s) => s.openBotChat);
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const setAddProjectModalOpen = useAppStore((s) => s.setAddProjectModalOpen);
   const setSidePaneOpen = useAppStore((s) => s.setSidePaneOpen);
@@ -69,18 +217,33 @@ export function Sidebar() {
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [testingDeviceIds, setTestingDeviceIds] = useState<Record<string, boolean>>({});
   const [projectMenu, setProjectMenu] = useState<ProjectMenuState | null>(null);
-  const [archivedOpen, setArchivedOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [sessionMenu, setSessionMenu] = useState<SessionMenuState | null>(null);
+  const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
+  const [renamingWorkspaceId, setRenamingWorkspaceId] = useState<string | null>(null);
+  const [wsNameDraft, setWsNameDraft] = useState("");
+  const [confirmDeleteSessId, setConfirmDeleteSessId] = useState<string | null>(null);
+
+  const projectMenuRef = useRef<HTMLDivElement>(null);
+  const sessionMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!projectMenu) return;
+    if (!projectMenu && !sessionMenu) return;
     const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (projectMenu && projectMenuRef.current && !projectMenuRef.current.contains(target)) {
         setProjectMenu(null);
+      }
+      if (sessionMenu && sessionMenuRef.current && !sessionMenuRef.current.contains(target)) {
+        setSessionMenu(null);
+        setConfirmDeleteSessId(null);
       }
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") setProjectMenu(null);
+      if (e.key === "Escape") {
+        setProjectMenu(null);
+        setSessionMenu(null);
+        setConfirmDeleteSessId(null);
+      }
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -88,7 +251,7 @@ export function Sidebar() {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [projectMenu]);
+  }, [projectMenu, sessionMenu]);
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
@@ -113,8 +276,11 @@ export function Sidebar() {
     }
   }
 
+  const schedulerEnabled = appSettings.builtinPlugins?.["pic-scheduler"] !== false;
+  const botsEnabled = appSettings.builtinPlugins?.["pic-bots"] !== false;
+  const activeTaskCount = scheduledTasks.filter((t) => t.enabled).length;
+
   const activeWorkspaces = workspaces.filter((w) => !w.archived);
-  const archivedWorkspaces = workspaces.filter((w) => w.archived);
   const workspacePathSet = new Set(
     workspaces.map((w) => w.path.replace(/\\/g, "/").toLowerCase()),
   );
@@ -122,7 +288,7 @@ export function Sidebar() {
   const getSessionsForWorkspace = (ws: WorkspaceEntry): SessionSummary[] => {
     const normWs = ws.path.replace(/\\/g, "/").toLowerCase();
     return sessions.filter((s) => {
-      if (s.archived) return false;
+      if (s.archived || s.botId) return false;
       if (s.workspaceId === ws.id) return true;
       const normCwd = (s.cwd || "").replace(/\\/g, "/").toLowerCase();
       return normCwd && normCwd === normWs;
@@ -130,23 +296,37 @@ export function Sidebar() {
   };
 
   const scratchpadSessions = sessions.filter((s) => {
-    if (s.archived) return false;
+    if (s.archived || s.botId) return false;
     if (s.isScratchpad) return true;
     if (s.workspaceId && workspaces.some((w) => w.id === s.workspaceId)) return false;
     const normCwd = (s.cwd || "").replace(/\\/g, "/").toLowerCase();
     return !normCwd || !workspacePathSet.has(normCwd);
   });
 
-  const archivedSessions = sessions.filter((s) => s.archived);
-
   const pinnedProjects = activeWorkspaces.filter((w) => w.pinned);
   const unpinnedProjects = activeWorkspaces.filter((w) => !w.pinned);
 
   const openProjectContextMenu = (ws: WorkspaceEntry, x: number, y: number) => {
+    setSessionMenu(null);
     const menuWidth = 188;
     const left = Math.min(x, window.innerWidth - menuWidth - 12);
-    const top = Math.min(y, window.innerHeight - 220);
+    const top = Math.min(y, window.innerHeight - 250);
     setProjectMenu({ workspace: ws, top, left });
+  };
+
+  const openSessionContextMenu = (
+    sess: SessionSummary,
+    ws: WorkspaceEntry | undefined,
+    noProject: boolean,
+    x: number,
+    y: number,
+  ) => {
+    setProjectMenu(null);
+    setConfirmDeleteSessId(null);
+    const menuWidth = 196;
+    const left = Math.min(x, window.innerWidth - menuWidth - 12);
+    const top = Math.min(y, window.innerHeight - 290);
+    setSessionMenu({ session: sess, workspace: ws, noProject, top, left });
   };
 
   if (collapsed) {
@@ -178,6 +358,17 @@ export function Sidebar() {
           >
             <SquarePen className="h-4 w-4" />
           </button>
+          {schedulerEnabled && (
+            <button
+              type="button"
+              onClick={openScheduled}
+              title={msg.sidebar.scheduledTasks}
+              className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover-bg)]"
+              style={{ color: viewMode === "scheduled" ? "var(--accent)" : "var(--text-secondary)" }}
+            >
+              <Clock className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setAddProjectModalOpen(true)}
@@ -201,69 +392,37 @@ export function Sidebar() {
     );
   }
 
-  const renderSessionRow = (sess: SessionSummary, ws?: WorkspaceEntry, noProject = false) => {
-    const active = activeSessionId === sess.id;
-    const label = sess.name || sess.firstPrompt || msg.sidebar.newSession;
-    return (
-      <div
-        key={sess.id}
-        className="group/sess relative flex items-center rounded-[9px] transition-colors hover:bg-[var(--hover-bg)]"
-        style={{
-          background: active ? "var(--accent-tint)" : undefined,
-        }}
-      >
-        <button
-          type="button"
-          title={label}
-          onClick={() =>
-            void openOrResumeSession({
-              sessionId: sess.id,
-              sessionFile: sess.filePath || undefined,
-              workspaceId: ws?.id,
-              noProject,
-              cwd: ws?.path,
-              remoteDeviceId: ws?.remoteDeviceId,
-            })
-          }
-          className="flex h-7.5 min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px]"
-          style={{
-            color: active ? "var(--text-primary)" : "var(--text-secondary)",
-            fontWeight: active ? 500 : 400,
-          }}
-        >
-          <span
-            className={`h-1.5 w-1.5 shrink-0 rounded-full ${sess.isRunning ? "animate-pulse" : ""}`}
-            style={{
-              background: sess.isRunning
-                ? "var(--accent)"
-                : active
-                  ? "var(--pi-blue)"
-                  : "transparent",
-              border: sess.isRunning || active ? "none" : "1px solid var(--text-tertiary)",
-            }}
-          />
-          <span className="min-w-0 flex-1 truncate">{label}</span>
-        </button>
-        <button
-          type="button"
-          title={msg.sidebar.archiveSession}
-          onClick={(e) => {
-            e.stopPropagation();
-            void archiveSession(sess.id, true);
-          }}
-          className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-0 transition-opacity hover:bg-[var(--bg-overlay)] group-hover/sess:opacity-100"
-          style={{ color: "var(--text-tertiary)" }}
-        >
-          <Archive className="h-3 w-3" />
-        </button>
-      </div>
-    );
-  };
+  const renderSessionItem = (sess: SessionSummary, ws?: WorkspaceEntry, noProject = false) => (
+    <SessionRow
+      key={sess.id}
+      sess={sess}
+      active={viewMode === "chat" && activeSessionId === sess.id}
+      menuOpen={sessionMenu?.session.id === sess.id}
+      isRenaming={renamingSessionId === sess.id}
+      msg={msg}
+      onSelect={() =>
+        void openOrResumeSession({
+          sessionId: sess.id,
+          sessionFile: sess.filePath || undefined,
+          workspaceId: ws?.id,
+          noProject,
+          cwd: ws?.path,
+          remoteDeviceId: ws?.remoteDeviceId,
+        })
+      }
+      onOpenMenu={(x, y) => openSessionContextMenu(sess, ws, noProject, x, y)}
+      onCommitRename={(nextName) => {
+        setRenamingSessionId(null);
+        void renameSession(sess.id, nextName, sess.filePath);
+      }}
+      onCancelRename={() => setRenamingSessionId(null)}
+    />
+  );
 
   const renderProjectNode = (ws: WorkspaceEntry) => {
     const isExpanded = expandedIds[ws.id] ?? true;
     const wsSessions = getSessionsForWorkspace(ws);
-    const isSelected = !noProjectMode && activeWorkspaceId === ws.id;
+    const isSelected = !noProjectMode && activeWorkspaceId === ws.id && viewMode === "chat";
     const menuOpenForRow = projectMenu?.workspace.id === ws.id;
     const remoteDev = ws.remoteDeviceId
       ? remoteDevices.find((d) => d.id === ws.remoteDeviceId)
@@ -305,106 +464,134 @@ export function Sidebar() {
             boxShadow: isSelected ? "0 1px 2px rgba(0, 0, 0, 0.04)" : undefined,
           }}
         >
-          <button
-            type="button"
-            onClick={() => {
-              selectWorkspace(ws.id);
-              toggleExpand(ws.id);
-            }}
-            className="flex min-w-0 flex-1 items-center gap-1.5 px-1 text-left"
-          >
-            <span className="flex h-4 w-4 shrink-0 items-center justify-center" style={{ color: "var(--text-tertiary)" }}>
-              {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-            </span>
-            <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
-              {isTesting || remoteStatus === "connecting" ? (
-                <Loader2 className="h-4 w-4 animate-spin" style={{ color: "var(--accent)" }} />
-              ) : (
-                <HostIcon
-                  className="h-4 w-4"
-                  style={{ color: ws.hostKind === "local" ? "var(--text-secondary)" : statusColor }}
-                />
-              )}
-              {ws.hostKind !== "local" && (
-                <span
-                  className="absolute -right-0.5 -bottom-0.5 h-1.5 w-1.5 rounded-full ring-1 ring-[var(--bg-sidebar)]"
-                  style={{ background: statusColor }}
-                />
-              )}
-            </span>
-            <span
-              title={ws.name}
-              className="min-w-0 flex-1 truncate text-[13px] font-medium"
-              style={{ color: isSelected ? "var(--text-primary)" : "var(--text-secondary)" }}
-            >
-              {ws.name}
-            </span>
-            {ws.deviceLabel && (
-              <span
-                role="button"
-                tabIndex={-1}
-                title={msg.sidebar.deviceSettings}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openSettings("remote");
-                }}
-                className="max-w-[68px] shrink-0 truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium transition-opacity duration-150 group-hover:opacity-0"
-                style={{
-                  background: remoteStatus === "online" ? "var(--pi-blue-tint)" : "var(--bg-surface-2)",
-                  color: remoteStatus === "online" ? "var(--pi-blue-strong)" : "var(--text-tertiary)",
-                  border: "0.5px solid var(--border-1)",
-                }}
-              >
-                {ws.deviceLabel}
-              </span>
-            )}
-          </button>
-
-          {/* Zero-reflow compositor hover-reveal inline actions */}
-          <div
-            className={`absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5 rounded-[8px] px-0.5 ${
-              menuOpenForRow
-                ? "pointer-events-auto translate-x-0 opacity-100"
-                : "pointer-events-none translate-x-1 opacity-0 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-x-0 group-focus-within:opacity-100"
-            }`}
-            style={{
-              background: isSelected ? "var(--bg-surface-1)" : "var(--bg-overlay)",
-              border: "0.5px solid var(--border-1)",
-              boxShadow: "0 1px 4px rgba(0, 0, 0, 0.06)",
-              transition:
-                "opacity var(--dur-micro, 140ms) var(--ease-out), transform var(--dur-micro, 140ms) var(--ease-out)",
-            }}
-          >
-            <button
-              type="button"
-              title={msg.sidebar.newProjectSession}
-              onClick={(e) => {
-                e.stopPropagation();
-                void createNewSession(ws.id);
+          {renamingWorkspaceId === ws.id ? (
+            <input
+              autoFocus
+              value={wsNameDraft}
+              onChange={(e) => setWsNameDraft(e.target.value)}
+              onBlur={() => {
+                setRenamingWorkspaceId(null);
+                if (wsNameDraft.trim()) void renameWorkspace(ws.id, wsNameDraft.trim());
               }}
-              className="pic-pressable flex h-6 w-6 items-center justify-center rounded-[6px] hover:bg-[var(--hover-bg)]"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              title={msg.sidebar.moreActions}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (menuOpenForRow) {
-                  setProjectMenu(null);
-                } else {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  openProjectContextMenu(ws, rect.left, rect.bottom + 6);
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  setRenamingWorkspaceId(null);
+                  if (wsNameDraft.trim()) void renameWorkspace(ws.id, wsNameDraft.trim());
+                } else if (e.key === "Escape") {
+                  setRenamingWorkspaceId(null);
                 }
               }}
-              className="pic-pressable flex h-6 w-6 items-center justify-center rounded-[6px] hover:bg-[var(--hover-bg)]"
-              style={{ color: "var(--text-secondary)" }}
+              className="pic-input-shell h-7 flex-1 rounded-[8px] px-2 text-[12.5px]"
+              style={{
+                background: "var(--bg-input)",
+                border: "1px solid var(--focus-rim)",
+                color: "var(--text-primary)",
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                selectWorkspace(ws.id);
+                toggleExpand(ws.id);
+              }}
+              className="flex min-w-0 flex-1 items-center gap-1.5 px-1 text-left"
             >
-              <MoreHorizontal className="h-3.5 w-3.5" />
+              <span className="flex h-4 w-4 shrink-0 items-center justify-center" style={{ color: "var(--text-tertiary)" }}>
+                {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+              </span>
+              <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
+                {isTesting || remoteStatus === "connecting" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" style={{ color: "var(--accent)" }} />
+                ) : (
+                  <HostIcon
+                    className="h-4 w-4"
+                    style={{ color: ws.hostKind === "local" ? "var(--text-secondary)" : statusColor }}
+                  />
+                )}
+                {ws.hostKind !== "local" && (
+                  <span
+                    className="absolute -right-0.5 -bottom-0.5 h-1.5 w-1.5 rounded-full ring-1 ring-[var(--bg-sidebar)]"
+                    style={{ background: statusColor }}
+                  />
+                )}
+              </span>
+              <span
+                title={ws.name}
+                className="min-w-0 flex-1 truncate text-[13px] font-medium"
+                style={{ color: isSelected ? "var(--text-primary)" : "var(--text-secondary)" }}
+              >
+                {ws.name}
+              </span>
+              {ws.deviceLabel && (
+                <span
+                  role="button"
+                  tabIndex={-1}
+                  title={msg.sidebar.deviceSettings}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openSettings("remote");
+                  }}
+                  className="max-w-[68px] shrink-0 truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium transition-opacity duration-150 group-hover:opacity-0"
+                  style={{
+                    background: remoteStatus === "online" ? "var(--pi-blue-tint)" : "var(--bg-surface-2)",
+                    color: remoteStatus === "online" ? "var(--pi-blue-strong)" : "var(--text-tertiary)",
+                    border: "0.5px solid var(--border-1)",
+                  }}
+                >
+                  {ws.deviceLabel}
+                </span>
+              )}
             </button>
-          </div>
+          )}
+
+          {/* Hover reveal inline project actions */}
+          {renamingWorkspaceId !== ws.id && (
+            <div
+              className={`absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5 rounded-[8px] px-0.5 ${
+                menuOpenForRow
+                  ? "pointer-events-auto translate-x-0 opacity-100"
+                  : "pointer-events-none translate-x-1 opacity-0 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-x-0 group-focus-within:opacity-100"
+              }`}
+              style={{
+                background: isSelected ? "var(--bg-surface-1)" : "var(--bg-overlay)",
+                border: "0.5px solid var(--border-1)",
+                boxShadow: "0 1px 4px rgba(0, 0, 0, 0.06)",
+                transition:
+                  "opacity var(--dur-micro, 140ms) var(--ease-out), transform var(--dur-micro, 140ms) var(--ease-out)",
+              }}
+            >
+              <button
+                type="button"
+                title={msg.sidebar.newProjectSession}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void createNewSession(ws.id);
+                }}
+                className="pic-pressable flex h-6 w-6 items-center justify-center rounded-[6px] hover:bg-[var(--hover-bg)]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title={msg.sidebar.moreActions}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (menuOpenForRow) {
+                    setProjectMenu(null);
+                  } else {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    openProjectContextMenu(ws, rect.left, rect.bottom + 6);
+                  }
+                }}
+                className="pic-pressable flex h-6 w-6 items-center justify-center rounded-[6px] hover:bg-[var(--hover-bg)]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <MoreHorizontal className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
 
         {isExpanded && (
@@ -414,15 +601,13 @@ export function Sidebar() {
                 {msg.sidebar.noSessions}
               </div>
             ) : (
-              wsSessions.slice(0, 12).map((sess) => renderSessionRow(sess, ws, false))
+              wsSessions.slice(0, 14).map((sess) => renderSessionItem(sess, ws, false))
             )}
           </div>
         )}
       </div>
     );
   };
-
-  const totalArchived = archivedWorkspaces.length + archivedSessions.length;
 
   return (
     <aside
@@ -469,6 +654,7 @@ export function Sidebar() {
           <SquarePen className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
           <span>{msg.sidebar.newSession}</span>
         </button>
+
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
@@ -494,10 +680,116 @@ export function Sidebar() {
             ⌘K
           </kbd>
         </button>
+
+        {schedulerEnabled && (
+          <button
+            type="button"
+            onClick={openScheduled}
+            className="pic-pressable flex h-8 items-center justify-between rounded-[12px] px-3 text-[12.5px] font-medium transition-colors hover:bg-[var(--hover-bg)]"
+            style={{
+              background: viewMode === "scheduled" ? "var(--accent-tint)" : undefined,
+              color: viewMode === "scheduled" ? "var(--accent)" : "var(--text-secondary)",
+            }}
+          >
+            <span className="flex items-center gap-2">
+              <Clock className="h-3.5 w-3.5" />
+              <span>{msg.sidebar.scheduledTasks}</span>
+            </span>
+            {activeTaskCount > 0 && (
+              <span
+                className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
+                style={{
+                  background: viewMode === "scheduled" ? "var(--bg-overlay)" : "var(--bg-surface-2)",
+                  color: viewMode === "scheduled" ? "var(--accent)" : "var(--text-tertiary)",
+                }}
+              >
+                {activeTaskCount}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
-      {/* Scrollable Projects, Scratchpad & Archived Lists */}
+      {/* Scrollable Bots, Quick Chats & Projects */}
       <div className="pic-scroll-stable flex min-h-0 flex-1 flex-col overflow-y-auto px-2.5 py-1">
+        {botsEnabled && (
+          <div className="mb-2.5">
+            <div className="flex items-center justify-between px-2 py-1">
+              <button
+                type="button"
+                onClick={() => openBots()}
+                className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold tracking-wide"
+                style={{ color: viewMode === "bots" ? "var(--accent)" : "var(--text-tertiary)" }}
+              >
+                <span>{msg.sidebar.botsSection}</span>
+              </button>
+              <button
+                type="button"
+                title={msg.sidebar.newBot}
+                onClick={() => openBots()}
+                className="flex h-6 w-6 items-center justify-center rounded-lg hover:bg-[var(--hover-bg)]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 px-0.5">
+              {bots.map((bot: BotProfile) => {
+                const isBotChatActive =
+                  viewMode === "chat" &&
+                  Boolean(activeSessionId) &&
+                  (activeSessionId === bot.mainSessionId ||
+                    sessions.find((s) => s.id === activeSessionId)?.botId === bot.id);
+                const isBotConfigActive = viewMode === "bots" && activeBotId === bot.id;
+                return (
+                  <div
+                    key={bot.id}
+                    className="group/bot relative rounded-[10px] transition-colors hover:bg-[var(--hover-bg)]"
+                    style={{
+                      background: isBotChatActive || isBotConfigActive ? "var(--bg-surface-1)" : "var(--bg-surface-2)",
+                      border:
+                        isBotChatActive || isBotConfigActive
+                          ? "1px solid var(--border-2)"
+                          : "0.5px solid var(--border-1)",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void openBotChat(bot.id, false)}
+                      className="flex w-full items-center gap-2 px-2 py-1.5 text-left"
+                    >
+                      <BotPortrait
+                        portrait={bot.portrait}
+                        color={bot.color}
+                        size={24}
+                        active={isBotChatActive}
+                      />
+                      <span
+                        className="min-w-0 flex-1 truncate text-[12px] font-medium"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {bot.name}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      title={msg.sidebar.botSettings}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openBots(bot.id);
+                      }}
+                      className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-md opacity-0 transition-opacity hover:bg-[var(--bg-overlay)] group-hover/bot:opacity-100"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      <Settings className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {(scratchpadSessions.length > 0 || noProjectMode) && (
           <div className="mb-2.5">
             <div className="flex items-center justify-between px-2 py-1">
@@ -522,7 +814,7 @@ export function Sidebar() {
               </button>
             </div>
             <div className="ml-2 flex flex-col gap-0.5 pl-2" style={{ borderLeft: "1px solid var(--divider)" }}>
-              {scratchpadSessions.slice(0, 8).map((sess) => renderSessionRow(sess, undefined, true))}
+              {scratchpadSessions.slice(0, 10).map((sess) => renderSessionItem(sess, undefined, true))}
             </div>
           </div>
         )}
@@ -562,75 +854,6 @@ export function Sidebar() {
           </button>
         ) : (
           unpinnedProjects.map(renderProjectNode)
-        )}
-
-        {/* Collapsible Archived Projects & Sessions */}
-        {totalArchived > 0 && (
-          <div className="mt-3 pt-2" style={{ borderTop: "0.5px solid var(--divider)" }}>
-            <button
-              type="button"
-              onClick={() => setArchivedOpen((v) => !v)}
-              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-[11px] font-medium hover:bg-[var(--hover-bg)]"
-              style={{ color: "var(--text-tertiary)" }}
-            >
-              <span className="flex items-center gap-1.5 tabular-nums">
-                <Archive className="h-3.5 w-3.5" />
-                <span>{formatMsg(msg.sidebar.archivedSection, { count: totalArchived })}</span>
-              </span>
-              {archivedOpen ? (
-                <ChevronDown className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5" />
-              )}
-            </button>
-
-            {archivedOpen && (
-              <div className="mt-1 space-y-1 pl-1">
-                {archivedWorkspaces.map((ws) => (
-                  <div
-                    key={ws.id}
-                    className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[12px]"
-                    style={{ color: "var(--text-tertiary)" }}
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <Folder className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{ws.name}</span>
-                    </span>
-                    <button
-                      type="button"
-                      title={msg.sidebar.unarchive}
-                      onClick={() => void archiveWorkspace(ws.id, false)}
-                      className="rounded p-1 hover:bg-[var(--hover-bg)]"
-                      style={{ color: "var(--pi-blue)" }}
-                    >
-                      <ArchiveRestore className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-                {archivedSessions.map((sess) => {
-                  const title = sess.name || sess.firstPrompt || msg.sidebar.newSession;
-                  return (
-                    <div
-                      key={sess.id}
-                      className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-[11.5px]"
-                      style={{ color: "var(--text-tertiary)" }}
-                    >
-                      <span className="truncate">{title}</span>
-                      <button
-                        type="button"
-                        title={msg.sidebar.unarchive}
-                        onClick={() => void archiveSession(sess.id, false)}
-                        className="rounded p-1 hover:bg-[var(--hover-bg)]"
-                        style={{ color: "var(--pi-blue)" }}
-                      >
-                        <ArchiveRestore className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
         )}
       </div>
 
@@ -697,11 +920,162 @@ export function Sidebar() {
         </div>
       </div>
 
+      {/* Portal Overflow / Context Menu for Chats (ZCode style) */}
+      {sessionMenu &&
+        createPortal(
+          <div
+            ref={sessionMenuRef}
+            className="macos-glass pic-popover-enter fixed z-50 w-52 rounded-2xl p-1.5 text-[12px]"
+            style={{
+              top: sessionMenu.top,
+              left: sessionMenu.left,
+              background: "var(--bg-overlay)",
+              border: "1px solid var(--border-2)",
+              boxShadow: "var(--shadow-popover)",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const sid = sessionMenu.session.id;
+                setSessionMenu(null);
+                setRenamingSessionId(sid);
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span>{msg.sidebar.renameSession}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const sess = sessionMenu.session;
+                setSessionMenu(null);
+                void pinSession(sess.id, !sess.pinned);
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              {sessionMenu.session.pinned ? (
+                <PinOff className="h-3.5 w-3.5" style={{ color: "var(--pi-gold-ink)" }} />
+              ) : (
+                <Pin className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {sessionMenu.session.pinned ? msg.sidebar.unpinSession : msg.sidebar.pinSession}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const { session, workspace, noProject } = sessionMenu;
+                setSessionMenu(null);
+                void cloneSession(session.id, {
+                  sessionFile: session.filePath || undefined,
+                  workspaceId: workspace?.id,
+                  noProject,
+                });
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              <Copy className="h-3.5 w-3.5" />
+              <span>{msg.sidebar.cloneSession}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const { session, workspace, noProject } = sessionMenu;
+                setSessionMenu(null);
+                void openOrResumeSession({
+                  sessionId: session.id,
+                  sessionFile: session.filePath || undefined,
+                  workspaceId: workspace?.id,
+                  noProject,
+                  cwd: workspace?.path,
+                  remoteDeviceId: workspace?.remoteDeviceId,
+                }).then(() => {
+                  window.dispatchEvent(new CustomEvent("pic:open-branches"));
+                });
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              <GitBranch className="h-3.5 w-3.5" />
+              <span>{msg.sidebar.viewBranches}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const sess = sessionMenu.session;
+                setSessionMenu(null);
+                void exportSession(sess.id, sess.filePath || undefined);
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>{msg.sidebar.exportSession}</span>
+            </button>
+
+            <div className="my-1" style={{ borderTop: "0.5px solid var(--divider)" }} />
+
+            <button
+              type="button"
+              onClick={() => {
+                const sess = sessionMenu.session;
+                setSessionMenu(null);
+                void archiveSession(sess.id, true);
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <Archive className="h-3.5 w-3.5" />
+              <span>{msg.sidebar.archiveSession}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const sess = sessionMenu.session;
+                if (confirmDeleteSessId !== sess.id) {
+                  setConfirmDeleteSessId(sess.id);
+                  return;
+                }
+                setConfirmDeleteSessId(null);
+                setSessionMenu(null);
+                void deleteSession(sess.id, sess.filePath || undefined);
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+              style={{
+                background:
+                  confirmDeleteSessId === sessionMenu.session.id
+                    ? "rgba(217, 83, 79, 0.14)"
+                    : undefined,
+                color: "var(--status-error)",
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>
+                {confirmDeleteSessId === sessionMenu.session.id
+                  ? msg.sidebar.confirmDeleteSession
+                  : msg.sidebar.deleteSession}
+              </span>
+            </button>
+          </div>,
+          document.body,
+        )}
+
       {/* Portal Overflow / Context Menu for Projects */}
       {projectMenu &&
         createPortal(
           <div
-            ref={menuRef}
+            ref={projectMenuRef}
             className="macos-glass pic-popover-enter fixed z-50 w-48 rounded-2xl p-1.5 text-[12px]"
             style={{
               top: projectMenu.top,
@@ -723,6 +1097,21 @@ export function Sidebar() {
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{msg.sidebar.newProjectSession}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const ws = projectMenu.workspace;
+                setProjectMenu(null);
+                setWsNameDraft(ws.name);
+                setRenamingWorkspaceId(ws.id);
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left hover:bg-[var(--hover-bg)]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span>{msg.sidebar.renameProject}</span>
             </button>
 
             <button

@@ -10,10 +10,12 @@ import {
 } from "react";
 import {
   ArrowUp,
+  Bot,
   Check,
   ChevronDown,
   Compass,
   Cpu,
+  FileCode2,
   FileText,
   Folder,
   FolderPlus,
@@ -29,6 +31,7 @@ import {
 } from "lucide-react";
 import {
   getSupportedThinkingLevels,
+  type DirectoryEntry,
   type ImageContent,
   type PermissionMode,
   type PiModel,
@@ -122,12 +125,14 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   const noProjectMode = useAppStore((s) => s.noProjectMode);
   const sessions = useAppStore((s) => s.sessions);
   const availableModels = useAppStore((s) => s.availableModels);
+  const bots = useAppStore((s) => s.bots);
   const piSettings = useAppStore((s) => s.piSettings);
   const appSettings = useAppStore((s) => s.appSettings);
   const bucket = useAppStore((s) => (s.activeSessionId ? s.openSessions[s.activeSessionId] : undefined));
   const prefill = useAppStore((s) => s.composerPrefill);
   const setPrefill = useAppStore((s) => s.setComposerPrefill);
 
+  const rpc = useAppStore((s) => s.rpc);
   const sendPrompt = useAppStore((s) => s.sendPrompt);
   const abortActiveRun = useAppStore((s) => s.abortActiveRun);
   const clearActiveQueue = useAppStore((s) => s.clearActiveQueue);
@@ -147,6 +152,13 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   const [dragActive, setDragActive] = useState(false);
   const [openPopover, setOpenPopover] = useState<PopoverKind>(null);
   const [streamBehavior, setStreamBehavior] = useState<"steer" | "followUp">("steer");
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [workspaceEntries, setWorkspaceEntries] = useState<DirectoryEntry[]>([]);
+  const [loadedMentionWsId, setLoadedMentionWsId] = useState<string | null>(null);
+  const [inputHistory, setInputHistory] = useState<string[]>([]);
+  const [historyCursor, setHistoryCursor] = useState<number>(-1);
+  const [historyDraft, setHistoryDraft] = useState<string>("");
 
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -181,6 +193,8 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   }, [prefill, setPrefill]);
 
   const isStreaming = Boolean(bucket?.state.isStreaming);
+  const isReadOnly = Boolean(bucket?.state.readOnly);
+  const botsEnabled = appSettings.builtinPlugins?.["pic-bots"] !== false;
   const models: PiModel[] =
     bucket?.models && bucket.models.length > 0 ? bucket.models : availableModels;
 
@@ -230,10 +244,71 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   }, [noProjectMode, bucket?.sessionId, bucket?.workspaceId, sessions, activeProjects, activeWorkspaceId]);
 
   const slashSuggestions = useMemo(() => {
-    if (!text.startsWith("/")) return [];
+    if (!text.startsWith("/") || text.includes("\n") || text.includes(" ")) return [];
     const needle = text.slice(1).toLowerCase();
     return commands.filter((c) => c.name.toLowerCase().includes(needle)).slice(0, 8);
   }, [commands, text]);
+
+  const atMatch = useMemo(() => text.match(/(?:^|\s)@([^\s@]*)$/), [text]);
+
+  useEffect(() => {
+    if (!atMatch || !currentWorkspace) return;
+    if (loadedMentionWsId === currentWorkspace.id) return;
+    setLoadedMentionWsId(currentWorkspace.id);
+    void rpc<DirectoryEntry[]>("workspace.listFiles", { workspaceId: currentWorkspace.id })
+      .then((entries) => {
+        setWorkspaceEntries(entries.filter((e) => !e.name.startsWith(".")));
+      })
+      .catch(() => setWorkspaceEntries([]));
+  }, [atMatch, currentWorkspace, loadedMentionWsId, rpc]);
+
+  const mentionSuggestions = useMemo(() => {
+    if (!atMatch) return [];
+    const needle = (atMatch[1] ?? "").toLowerCase();
+    const out: Array<{ kind: "bot" | "file"; label: string; insert: string }> = [];
+    if (botsEnabled) {
+      for (const b of bots) {
+        if (!needle || b.name.toLowerCase().includes(needle)) {
+          out.push({ kind: "bot", label: b.name, insert: `@${b.name} ` });
+        }
+      }
+    }
+    for (const entry of workspaceEntries) {
+      if (!needle || entry.name.toLowerCase().includes(needle)) {
+        out.push({
+          kind: "file",
+          label: entry.name + (entry.isDirectory ? "/" : ""),
+          insert: `@${entry.name} `,
+        });
+      }
+      if (out.length >= 10) break;
+    }
+    return out.slice(0, 10);
+  }, [atMatch, botsEnabled, bots, workspaceEntries]);
+
+  useEffect(() => {
+    setSlashIndex(0);
+  }, [slashSuggestions.length, text]);
+
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [mentionSuggestions.length, text]);
+
+  const applyMentionSuggestion = (insertValue: string) => {
+    if (!atMatch) return;
+    const matchStr = atMatch[0];
+    const startIdx = text.length - matchStr.length + (matchStr.startsWith(" ") || matchStr.startsWith("\n") ? 1 : 0);
+    setText(text.slice(0, startIdx) + insertValue);
+    textareaRef.current?.focus();
+  };
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const nextH = Math.max(heroMode ? 76 : 44, Math.min(180, el.scrollHeight));
+    el.style.height = `${nextH}px`;
+  }, [text, heroMode]);
 
   const hasDraft = Boolean(text.trim() || images.length > 0 || attachedFiles.length > 0);
   const queueCount =
@@ -293,6 +368,13 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
       finalPrompt = [...blocks, ...(rawText ? [rawText] : [])].join("\n\n");
     }
 
+    if (rawText) {
+      setInputHistory((prev) =>
+        prev[0] === rawText ? prev : [rawText, ...prev.slice(0, 49)],
+      );
+    }
+    setHistoryCursor(-1);
+    setHistoryDraft("");
     setText("");
     setImages([]);
     setAttachedFiles([]);
@@ -314,9 +396,83 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (slashSuggestions.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSlashIndex((i) => (i + 1) % slashSuggestions.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSlashIndex((i) => (i - 1 + slashSuggestions.length) % slashSuggestions.length);
+        return;
+      }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)) {
+        const picked = slashSuggestions[slashIndex];
+        if (picked) {
+          e.preventDefault();
+          setText(`/${picked.name} `);
+          return;
+        }
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setText("");
+        return;
+      }
+    }
+
+    if (mentionSuggestions.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setMentionIndex((i) => (i + 1) % mentionSuggestions.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setMentionIndex((i) => (i - 1 + mentionSuggestions.length) % mentionSuggestions.length);
+        return;
+      }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing)) {
+        const picked = mentionSuggestions[mentionIndex];
+        if (picked) {
+          e.preventDefault();
+          applyMentionSuggestion(picked.insert);
+          return;
+        }
+      }
+    }
+
+    if (e.key === "ArrowUp" && inputHistory.length > 0 && !text.includes("\n")) {
+      e.preventDefault();
+      if (historyCursor === -1) {
+        setHistoryDraft(text);
+        setHistoryCursor(0);
+        setText(inputHistory[0]!);
+      } else if (historyCursor + 1 < inputHistory.length) {
+        const nextIdx = historyCursor + 1;
+        setHistoryCursor(nextIdx);
+        setText(inputHistory[nextIdx]!);
+      }
+      return;
+    }
+
+    if (e.key === "ArrowDown" && historyCursor >= 0 && !text.includes("\n")) {
+      e.preventDefault();
+      if (historyCursor === 0) {
+        setHistoryCursor(-1);
+        setText(historyDraft);
+      } else {
+        const nextIdx = historyCursor - 1;
+        setHistoryCursor(nextIdx);
+        setText(inputHistory[nextIdx]!);
+      }
+      return;
+    }
+
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      if (hasDraft) {
+      if (hasDraft && !isReadOnly) {
         void handleSend();
       }
     } else if (e.key === "Escape" && isStreaming) {
@@ -469,31 +625,80 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
         {/* Slash Command Autocomplete */}
         {slashSuggestions.length > 0 && (
           <div
-            className="macos-glass mb-2 max-h-52 overflow-y-auto rounded-2xl p-1.5"
+            className="macos-glass pic-popover-up-enter mb-2 max-h-52 overflow-y-auto rounded-2xl p-1.5"
             style={{
               background: "var(--bg-overlay)",
               border: "1px solid var(--border-2)",
               boxShadow: "var(--shadow-popover)",
             }}
           >
-            {slashSuggestions.map((cmd) => (
-              <button
-                key={`${cmd.source}:${cmd.name}`}
-                type="button"
-                onClick={() => {
-                  setText(`/${cmd.name} `);
-                  textareaRef.current?.focus();
-                }}
-                className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-1.5 text-left text-[12px] hover:bg-[var(--hover-bg)]"
-              >
-                <span className="font-mono font-medium" style={{ color: "var(--accent)" }}>
-                  /{cmd.name}
-                </span>
-                <span className="min-w-0 flex-1 truncate" style={{ color: "var(--text-secondary)" }}>
-                  {cmd.description || cmd.source}
-                </span>
-              </button>
-            ))}
+            {slashSuggestions.map((cmd, idx) => {
+              const selected = idx === slashIndex;
+              return (
+                <button
+                  key={`${cmd.source}:${cmd.name}`}
+                  type="button"
+                  onMouseEnter={() => setSlashIndex(idx)}
+                  onClick={() => {
+                    setText(`/${cmd.name} `);
+                    textareaRef.current?.focus();
+                  }}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-1.5 text-left text-[12px] transition-colors"
+                  style={{
+                    background: selected ? "var(--hover-bg)" : undefined,
+                  }}
+                >
+                  <span className="font-mono font-medium" style={{ color: "var(--accent)" }}>
+                    /{cmd.name}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate" style={{ color: "var(--text-secondary)" }}>
+                    {cmd.description || cmd.source}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* @ Mention Autocomplete (Files + Bots) */}
+        {mentionSuggestions.length > 0 && slashSuggestions.length === 0 && (
+          <div
+            className="macos-glass pic-popover-up-enter mb-2 max-h-52 overflow-y-auto rounded-2xl p-1.5"
+            style={{
+              background: "var(--bg-overlay)",
+              border: "1px solid var(--border-2)",
+              boxShadow: "var(--shadow-popover)",
+            }}
+          >
+            {mentionSuggestions.map((item, idx) => {
+              const selected = idx === mentionIndex;
+              return (
+                <button
+                  key={`${item.kind}:${item.label}`}
+                  type="button"
+                  onMouseEnter={() => setMentionIndex(idx)}
+                  onClick={() => applyMentionSuggestion(item.insert)}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-1.5 text-left text-[12px] transition-colors"
+                  style={{
+                    background: selected ? "var(--hover-bg)" : undefined,
+                  }}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    {item.kind === "bot" ? (
+                      <Bot className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+                    ) : (
+                      <FileCode2 className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--pi-blue)" }} />
+                    )}
+                    <span className="truncate font-mono font-medium" style={{ color: "var(--text-primary)" }}>
+                      {item.label}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[10.5px]" style={{ color: "var(--text-tertiary)" }}>
+                    {item.kind === "bot" ? msg.chat.mentionBots : msg.chat.mentionFiles}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -581,14 +786,21 @@ export function Composer({ heroMode = false }: { heroMode?: boolean }) {
           <textarea
             ref={textareaRef}
             rows={heroMode ? 3 : 1}
+            disabled={isReadOnly}
             value={text}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            placeholder={isStreaming ? msg.chat.placeholderStreaming : msg.chat.placeholder}
-            className="max-h-[180px] min-h-[44px] w-full resize-none bg-transparent py-3 pr-20 pl-4 text-[14px] outline-none"
+            placeholder={
+              isReadOnly
+                ? msg.chat.missingDirBadge
+                : isStreaming
+                  ? msg.chat.placeholderStreaming
+                  : msg.chat.placeholder
+            }
+            className="max-h-[180px] min-h-[44px] w-full resize-none bg-transparent py-3 pr-20 pl-4 text-[14px] outline-none disabled:cursor-not-allowed disabled:opacity-55"
             style={{ color: "var(--text-primary)" }}
           />
 

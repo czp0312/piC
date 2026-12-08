@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { AlertTriangle, Copy, Minus, RefreshCw, Square, X } from "lucide-react";
 import { applyThemeToDocument } from "./lib/themes.js";
 import { useAppStore } from "./stores/appStore.js";
@@ -8,7 +8,18 @@ import { ChatWorkbench } from "./components/chat/ChatWorkbench.js";
 import { SidePane } from "./components/sidepane/SidePane.js";
 import { CommandPalette } from "./components/common/CommandPalette.js";
 import { ToastContainer } from "./components/common/BrandMark.js";
-import { SettingsPage } from "./components/settings/SettingsPage.js";
+
+const SettingsPage = lazy(() =>
+  import("./components/settings/SettingsPage.js").then((m) => ({ default: m.SettingsPage })),
+);
+const ScheduledTasksView = lazy(() =>
+  import("./components/automation/ScheduledTasksView.js").then((m) => ({
+    default: m.ScheduledTasksView,
+  })),
+);
+const BotsView = lazy(() =>
+  import("./components/bots/BotsView.js").then((m) => ({ default: m.BotsView })),
+);
 
 export function App() {
   const initialize = useAppStore((s) => s.initialize);
@@ -254,7 +265,35 @@ export function App() {
         </div>
         <div key={viewMode} className="pic-view-enter flex min-w-0 flex-1 overflow-hidden">
           {viewMode === "settings" ? (
-            <SettingsPage />
+            <Suspense
+              fallback={
+                <div className="macos-floating-panel flex flex-1 items-center justify-center text-[13px] opacity-60">
+                  {msg.common.loading}
+                </div>
+              }
+            >
+              <SettingsPage />
+            </Suspense>
+          ) : viewMode === "scheduled" ? (
+            <Suspense
+              fallback={
+                <div className="macos-floating-panel flex flex-1 items-center justify-center text-[13px] opacity-60">
+                  {msg.common.loading}
+                </div>
+              }
+            >
+              <ScheduledTasksView />
+            </Suspense>
+          ) : viewMode === "bots" ? (
+            <Suspense
+              fallback={
+                <div className="macos-floating-panel flex flex-1 items-center justify-center text-[13px] opacity-60">
+                  {msg.common.loading}
+                </div>
+              }
+            >
+              <BotsView />
+            </Suspense>
           ) : (
             <div className="flex min-w-0 flex-1 gap-1.5 overflow-hidden">
               <ChatWorkbench />

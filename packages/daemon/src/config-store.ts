@@ -5,17 +5,23 @@ import path from "node:path";
 import { generateKeypair } from "@pic/client";
 import {
   AppSettingsSchema,
+  BotProfileSchema,
   HookRuleSchema,
   PermissionModeSchema,
   RemoteDeviceProfileSchema,
+  ScheduledRunRecordSchema,
+  ScheduledTaskSchema,
   ShortcutBindingSchema,
   SubagentProfileSchema,
   WorkflowModeSchema,
   WorkspaceEntrySchema,
   type AppSettings,
+  type BotProfile,
   type HookRule,
   type PermissionMode,
   type RemoteDeviceProfile,
+  type ScheduledRunRecord,
+  type ScheduledTask,
   type ShortcutBinding,
   type SubagentProfile,
   type WorkflowMode,
@@ -195,6 +201,9 @@ export class ConfigStore {
     const merged = AppSettingsSchema.parse({
       ...current,
       ...patch,
+      builtinPlugins: patch.builtinPlugins
+        ? { ...current.builtinPlugins, ...patch.builtinPlugins }
+        : current.builtinPlugins,
       modelRoles: patch.modelRoles
         ? { ...current.modelRoles, ...patch.modelRoles }
         : current.modelRoles,
@@ -317,6 +326,108 @@ export class ConfigStore {
       current.delete(sessionId);
     }
     return this.saveArchivedSessionIds(Array.from(current));
+  }
+
+  getPinnedSessionIds(): string[] {
+    const raw = readJsonFileSafe<unknown[]>(
+      path.join(this.dataDir, "pinned-sessions.json"),
+      [],
+    );
+    return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : [];
+  }
+
+  savePinnedSessionIds(ids: string[]): string[] {
+    const deduped = Array.from(new Set(ids.filter(Boolean)));
+    writeJsonFileAtomic(path.join(this.dataDir, "pinned-sessions.json"), deduped);
+    return deduped;
+  }
+
+  setSessionPinned(sessionId: string, pinned: boolean): string[] {
+    const current = new Set(this.getPinnedSessionIds());
+    if (pinned) {
+      current.add(sessionId);
+    } else {
+      current.delete(sessionId);
+    }
+    return this.savePinnedSessionIds(Array.from(current));
+  }
+
+  removeSessionMetadata(sessionId: string): void {
+    this.setSessionArchived(sessionId, false);
+    this.setSessionPinned(sessionId, false);
+    const allModes = this.getSessionModes();
+    if (allModes[sessionId]) {
+      delete allModes[sessionId];
+      writeJsonFileAtomic(this.getSessionModesPath(), allModes);
+    }
+  }
+
+  getScheduledTasks(): ScheduledTask[] {
+    const raw = readJsonFileSafe<unknown[]>(path.join(this.dataDir, "scheduled-tasks.json"), []);
+    return Array.isArray(raw)
+      ? raw
+          .map((item) => ScheduledTaskSchema.safeParse(item))
+          .filter((r): r is { success: true; data: ScheduledTask } => r.success)
+          .map((r) => r.data)
+      : [];
+  }
+
+  saveScheduledTasks(tasks: ScheduledTask[]): ScheduledTask[] {
+    const validated = tasks.map((t) => ScheduledTaskSchema.parse(t));
+    writeJsonFileAtomic(path.join(this.dataDir, "scheduled-tasks.json"), validated);
+    return validated;
+  }
+
+  getScheduledRuns(): ScheduledRunRecord[] {
+    const raw = readJsonFileSafe<unknown[]>(path.join(this.dataDir, "scheduled-runs.json"), []);
+    return Array.isArray(raw)
+      ? raw
+          .map((item) => ScheduledRunRecordSchema.safeParse(item))
+          .filter((r): r is { success: true; data: ScheduledRunRecord } => r.success)
+          .map((r) => r.data)
+      : [];
+  }
+
+  saveScheduledRuns(runs: ScheduledRunRecord[]): ScheduledRunRecord[] {
+    const validated = runs.slice(0, 200).map((r) => ScheduledRunRecordSchema.parse(r));
+    writeJsonFileAtomic(path.join(this.dataDir, "scheduled-runs.json"), validated);
+    return validated;
+  }
+
+  getBots(): BotProfile[] {
+    const file = path.join(this.dataDir, "bots.json");
+    if (!fs.existsSync(file)) {
+      const now = new Date().toISOString();
+      const defaultAlly = BotProfileSchema.parse({
+        id: "primary",
+        name: "Ally",
+        role: "You are Ally, a thoughtful personal AI assistant. Adapt to the user's preferences, remember key project conventions, and verify work carefully.",
+        portrait: "bean",
+        color: "#83CBAC",
+        delegationNote: "General personal assistant for daily tasks, notes, and coding follow-ups.",
+        primary: true,
+        memoryEnabled: true,
+        memories: [],
+        skills: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+      writeJsonFileAtomic(file, [defaultAlly]);
+      return [defaultAlly];
+    }
+    const raw = readJsonFileSafe<unknown[]>(file, []);
+    return Array.isArray(raw)
+      ? raw
+          .map((item) => BotProfileSchema.safeParse(item))
+          .filter((r): r is { success: true; data: BotProfile } => r.success)
+          .map((r) => r.data)
+      : [];
+  }
+
+  saveBots(bots: BotProfile[]): BotProfile[] {
+    const validated = bots.map((b) => BotProfileSchema.parse(b));
+    writeJsonFileAtomic(path.join(this.dataDir, "bots.json"), validated);
+    return validated;
   }
 
   getSessionModesPath(): string {

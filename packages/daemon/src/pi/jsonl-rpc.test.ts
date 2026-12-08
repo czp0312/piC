@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { JsonlBufferDecoder } from "./jsonl-rpc.js";
+import { JsonlBufferDecoder, PiRpcProcess } from "./jsonl-rpc.js";
 
 describe("JsonlBufferDecoder", () => {
   it("splits strictly on LF and ignores U+2028/U+2029 inside JSON strings", () => {
@@ -18,5 +18,16 @@ describe("JsonlBufferDecoder", () => {
     expect(lines).toHaveLength(2);
     expect(JSON.parse(lines[0]!)).toEqual({ text: "hello\u2028world\u2029!" });
     expect(JSON.parse(lines[1]!)).toEqual({ emoji: "🐟中文测试" });
+  });
+});
+
+describe("PiRpcProcess", () => {
+  it("includes captured stderr diagnostics when child process exits with code=1", async () => {
+    const rpc = new PiRpcProcess({
+      command: process.execPath,
+      args: ["-e", "process.stderr.write('Stored session working directory does not exist\\n'); process.exit(1);"],
+    });
+    rpc.start();
+    await expect(rpc.getState()).rejects.toThrow(/Stored session working directory does not exist/);
   });
 });
